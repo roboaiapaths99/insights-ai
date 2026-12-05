@@ -32,6 +32,19 @@ nano .env
 ```
 Make sure it matches your OpenAI keys and secure passwords.
 
+For Supabase, use the PostgreSQL connection string from **Project Settings →
+Database → Connection string**. Put it in `DATABASE_URL` (or
+`SUPABASE_DB_URL`), for example:
+
+```env
+DATABASE_URL=postgresql://postgres:<password>@db.<project-ref>.supabase.co:5432/postgres?sslmode=require
+```
+
+Use the PostgreSQL connection string, not the Supabase project URL such as
+`https://<project-ref>.supabase.co`. The application creates its tables on
+startup. For production, use Supabase's pooler connection string if the direct
+database host is not reachable from the VPS.
+
 ## 4. Deploy with Docker Compose
 Run this command to build and start the entire stack:
 

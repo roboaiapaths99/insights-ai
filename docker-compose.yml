@@ -12,7 +12,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d academics_db"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -27,7 +27,10 @@ services:
     ports:
       - "8002:8000"
     environment:
-      DATABASE_URL: postgresql://admin:admin123@db:5432/academics_db
+      # Set DATABASE_URL to the Supabase PostgreSQL connection string to use
+      # Supabase. Otherwise the local Compose PostgreSQL service is used.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://admin:admin123@db:5432/academics_db}
+      SUPABASE_DB_URL: ${SUPABASE_DB_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY}
       OPENAI_MODEL: ${OPENAI_MODEL}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
