@@ -51,6 +51,7 @@ export function LoginPage() {
         <div className="flex justify-center pt-2">
           <form
             onSubmit={handleSubmit}
+            autoComplete="off"
             className="w-full max-w-sm rounded-2xl p-6 sm:p-7 bg-white border border-emerald-100 shadow-lg shadow-emerald-950/5 space-y-4"
           >
             <div>
@@ -72,7 +73,7 @@ export function LoginPage() {
                 <input
                   id="email"
                   type="email"
-                  autoComplete="email"
+                  autoComplete="off"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
@@ -87,7 +88,7 @@ export function LoginPage() {
                   <input
                     id="password"
                     type={showPwd ? 'text' : 'password'}
-                    autoComplete="current-password"
+                    autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-emerald-200 bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"

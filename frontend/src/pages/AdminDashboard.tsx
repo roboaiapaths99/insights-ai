@@ -50,16 +50,16 @@ export function AdminDashboard() {
   const [teacherAssigns, setTeacherAssigns] = useState<TeacherAssign[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Form states
+  // Form states (empty by default)
   const [sName, setSName] = useState('');
   const [sAdm, setSAdm] = useState('');
-  const [sGrade, setSGrade] = useState('6');
-  const [sSection, setSSection] = useState('A');
+  const [sGrade, setSGrade] = useState('');
+  const [sSection, setSSection] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
 
-  const [eName, setEName] = useState('Final');
+  const [eName, setEName] = useState('');
   const [eDate, setEDate] = useState('');
-  const [eMax, setEMax] = useState('100');
+  const [eMax, setEMax] = useState('');
 
   const [subName, setSubName] = useState('');
 
@@ -71,8 +71,8 @@ export function AdminDashboard() {
   const [mapParentId, setMapParentId] = useState('');
   const [mapStudentId, setMapStudentId] = useState('');
   const [mapTeacherId, setMapTeacherId] = useState('');
-  const [mapGrade, setMapGrade] = useState('6');
-  const [mapSection, setMapSection] = useState('A');
+  const [mapGrade, setMapGrade] = useState('');
+  const [mapSection, setMapSection] = useState('');
 
   const refreshAll = async () => {
     const [st, ex, sub, us, pl, ta] = await Promise.all([
@@ -189,6 +189,8 @@ export function AdminDashboard() {
                 action.then(() => {
                   setSName('');
                   setSAdm('');
+                  setSGrade('');
+                  setSSection('');
                   setEditingId(null);
                 });
               }}
@@ -221,8 +223,8 @@ export function AdminDashboard() {
                       setEditingId(null);
                       setSName('');
                       setSAdm('');
-                      setSGrade('6');
-                      setSSection('A');
+                      setSGrade('');
+                      setSSection('');
                     }}
                     className="px-2.5 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs cursor-pointer"
                     title="Cancel edit"
@@ -526,8 +528,14 @@ export function AdminDashboard() {
                     <option key={t.id} value={t.id}>{t.email}</option>
                   ))}
                 </select>
-                <input value={mapGrade} onChange={(e) => setMapGrade(e.target.value)} placeholder="Grade" className="text-xs border border-emerald-200 rounded-xl px-2.5 py-2" />
-                <input value={mapSection} onChange={(e) => setMapSection(e.target.value)} placeholder="Section" className="text-xs border border-emerald-200 rounded-xl px-2.5 py-2" />
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">Grade</label>
+                  <input value={mapGrade} onChange={(e) => setMapGrade(e.target.value)} className="w-full text-xs border border-emerald-200 rounded-xl px-2.5 py-2" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 mb-1">Section</label>
+                  <input value={mapSection} onChange={(e) => setMapSection(e.target.value)} className="w-full text-xs border border-emerald-200 rounded-xl px-2.5 py-2" />
+                </div>
                 <button
                   type="submit"
                   disabled={teachers.length === 0}
