@@ -283,8 +283,8 @@ if not st.session_state["access_token"]:
                 """,
                 unsafe_allow_html=True,
             )
-            email = st.text_input("Email Address", placeholder="parent@example.com", key="login_email")
-            password = st.text_input("Password", type="password", placeholder="••••••••", key="login_password")
+            email = st.text_input("Email Address", key="login_email")
+            password = st.text_input("Password", type="password", key="login_password")
             submitted = st.form_submit_button("Login", type="primary", width="stretch")
 
         if submitted:
