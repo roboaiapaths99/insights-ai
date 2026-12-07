@@ -232,34 +232,40 @@ if not st.session_state["access_token"]:
             submitted = st.form_submit_button("Login", type="primary", width="stretch")
 
         if submitted:
-            with st.spinner("Signing in..."):
-                try:
-                    r = _RAW_POST(
-                        f"{API_BASE}/auth/login",
-                        json={"email": email, "password": password},
-                        timeout=20,
-                    )
-                    r.raise_for_status()
-                    data = r.json() or {}
-                    st.session_state["access_token"] = data.get("access_token") or data.get("token")
-                    st.session_state["api_healthy"] = True
+            if not (email or "").strip() or not (password or ""):
+                st.error("Please enter both email and password.")
+            else:
+                with st.spinner("Signing in..."):
+                    try:
+                        r = _RAW_POST(
+                            f"{API_BASE}/auth/login",
+                            json={"email": email.strip(), "password": password},
+                            timeout=20,
+                        )
+                        if r.status_code == 401:
+                            st.error("Invalid email or password. Please try again.")
+                        elif not r.ok:
+                            st.error("Unable to sign in right now. Please try again.")
+                        else:
+                            data = r.json() or {}
+                            st.session_state["access_token"] = data.get("access_token") or data.get("token")
+                            st.session_state["api_healthy"] = True
 
-                    user_obj = data.get("user")
-                    if isinstance(user_obj, dict) and user_obj.get("role"):
-                        st.session_state["auth_user"] = user_obj
-                    else:
-                        st.session_state["auth_user"] = _load_me() or {
-                            "email": data.get("email") or email,
-                            "role": data.get("role"),
-                        }
+                            user_obj = data.get("user")
+                            if isinstance(user_obj, dict) and user_obj.get("role"):
+                                st.session_state["auth_user"] = user_obj
+                            else:
+                                st.session_state["auth_user"] = _load_me() or {
+                                    "email": data.get("email") or email,
+                                    "role": data.get("role"),
+                                }
 
-                    if not st.session_state["access_token"]:
-                        st.error("Login succeeded but token missing in response.")
-                    else:
-                        st.rerun()
-                except Exception as e:
-                    st.error("Login failed. Please check your email and password.")
-                    st.text(str(e))
+                            if not st.session_state["access_token"]:
+                                st.error("Login succeeded but token is missing in the server response.")
+                            else:
+                                st.rerun()
+                    except requests.RequestException:
+                        st.error("Unable to reach the server. Please try again in a moment.")
     st.stop()
 
 # ✅ Ensure /auth/me is loaded (role + mappings) before routing
