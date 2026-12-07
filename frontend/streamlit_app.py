@@ -64,6 +64,38 @@ st.markdown(
     div[data-testid="InputInstructions"] {
         display: none !important;
     }
+    /* Force crisp white text inputs, selectboxes & autofill across the whole app */
+    div[data-baseweb="input"],
+    div[data-baseweb="input"] > div,
+    div[data-baseweb="base-input"],
+    div[data-baseweb="textarea"],
+    div[data-baseweb="select"] > div {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        border-color: #a7f3d0 !important;
+        border-radius: 12px !important;
+    }
+    input, textarea {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        -webkit-text-fill-color: #0f172a !important;
+        caret-color: #059669 !important;
+    }
+    input:-webkit-autofill,
+    input:-webkit-autofill:hover,
+    input:-webkit-autofill:focus,
+    input:-webkit-autofill:active {
+        -webkit-box-shadow: 0 0 0 30px #ffffff inset !important;
+        -webkit-text-fill-color: #0f172a !important;
+        transition: background-color 5000s ease-in-out 0s;
+    }
+    div[data-baseweb="input"]:focus-within,
+    div[data-baseweb="textarea"]:focus-within,
+    div[data-baseweb="select"] > div:focus-within {
+        border-color: #059669 !important;
+        box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.16) !important;
+    }
+    /* Clean Fresh Mint cards for metrics, tables, tabs, expanders & uploaders */
     div[data-testid="stMetric"] {
         background-color: #ffffff;
         border: 1px solid #d1fae5;
@@ -79,12 +111,36 @@ st.markdown(
         color: #0f172a !important;
         font-weight: 700 !important;
     }
-    .stButton > button[kind="primary"] {
+    div[data-testid="stDataFrame"],
+    div[data-testid="stExpander"] {
+        background-color: #ffffff !important;
+        border: 1px solid #d1fae5 !important;
+        border-radius: 14px !important;
+        overflow: hidden;
+    }
+    section[data-testid="stFileUploaderDropzone"] {
+        background-color: #ecfdf5 !important;
+        border: 1px dashed #34d399 !important;
+        border-radius: 14px !important;
+    }
+    button[data-baseweb="tab"] {
+        border-radius: 10px 10px 0 0 !important;
+        font-weight: 600 !important;
+        color: #475569 !important;
+    }
+    button[data-baseweb="tab"][aria-selected="true"] {
+        color: #059669 !important;
+    }
+    .stButton > button[kind="primary"],
+    div[data-testid="stFormSubmitButton"] > button {
         background-color: #059669 !important;
         border-color: #059669 !important;
+        color: #ffffff !important;
         border-radius: 10px !important;
+        font-weight: 600 !important;
     }
-    .stButton > button[kind="primary"]:hover {
+    .stButton > button[kind="primary"]:hover,
+    div[data-testid="stFormSubmitButton"] > button:hover {
         background-color: #047857 !important;
         border-color: #047857 !important;
     }
