@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, UniqueConstraint, func
+from sqlalchemy import Column, Integer, String, Text, DateTime, UniqueConstraint, Index, func, text
 from db.base import Base
 
 
@@ -23,5 +23,13 @@ class TeacherFeedback(Base):
         UniqueConstraint(
             "student_id", "exam_id", "teacher_user_id",
             name="uq_teacher_feedback_student_exam_teacher"
+        ),
+        Index(
+            "uq_teacher_feedback_legacy_null",
+            "student_id",
+            "exam_id",
+            unique=True,
+            sqlite_where=text("teacher_user_id IS NULL"),
+            postgresql_where=text("teacher_user_id IS NULL"),
         ),
     )

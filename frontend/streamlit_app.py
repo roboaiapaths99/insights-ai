@@ -303,50 +303,64 @@ _header_logo = (
     'style="height:40px;width:auto;object-fit:contain;margin-right:14px;" />'
     if _LOGO_B64 else ""
 )
-hdr_left, hdr_right = st.columns([6.5, 1.2], vertical_alignment="center")
-with hdr_left:
-    st.markdown(
-        f"""
-        <div style="
-            display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
-            padding:12px 18px;margin-bottom:0.75rem;
-            background:#ffffff;border:1px solid {theme["card_border"]};
-            border-radius:16px;box-shadow:0 2px 12px rgba(5,150,105,0.05);
-        ">
-            <div style="display:flex;align-items:center;">
-                {_header_logo}
-                <div>
-                    <h1 style="margin:0;font-size:1.45rem;color:{theme["text"]};">Academic Insights</h1>
-                    <p style="margin:0.15rem 0 0 0;font-size:0.84rem;color:{theme["muted_text"]};">
-                        Signed in as <strong>{_user_email}</strong>
-                    </p>
+st.markdown(
+    """
+    <style>
+    .st-key-top_navbar_card {
+        background-color: #ffffff !important;
+        border: 1px solid #d1fae5 !important;
+        border-radius: 16px !important;
+        box-shadow: 0 2px 12px rgba(5, 150, 105, 0.05) !important;
+        margin-bottom: 0.75rem !important;
+        padding: 10px 14px !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+with st.container(key="top_navbar_card"):
+    hdr_left, hdr_right = st.columns([6.5, 1.15], vertical_alignment="center")
+    with hdr_left:
+        st.markdown(
+            f"""
+            <div style="
+                display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
+                padding:2px 4px;
+            ">
+                <div style="display:flex;align-items:center;">
+                    {_header_logo}
+                    <div>
+                        <h1 style="margin:0;font-size:1.45rem;color:{theme["text"]};">Academic Insights</h1>
+                        <p style="margin:0.15rem 0 0 0;font-size:0.84rem;color:{theme["muted_text"]};">
+                            Signed in as <strong>{_user_email}</strong>
+                        </p>
+                    </div>
+                </div>
+                <div style="
+                    padding:6px 14px;
+                    border-radius:999px;
+                    background:{theme["pill_bg"]};
+                    border:1px solid {theme["pill_border"]};
+                    font-size:0.8rem;
+                    color:{theme["pill_text"]};
+                    font-weight:600;
+                ">
+                    {role} Portal
                 </div>
             </div>
-            <div style="
-                padding:6px 14px;
-                border-radius:999px;
-                background:{theme["pill_bg"]};
-                border:1px solid {theme["pill_border"]};
-                font-size:0.8rem;
-                color:{theme["pill_text"]};
-                font-weight:600;
-            ">
-                {role} Portal
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-with hdr_right:
-    if st.button("Logout", width="stretch", key="top_logout_btn"):
-        st.session_state["access_token"] = None
-        st.session_state["auth_user"] = None
-        st.session_state.pop("teacher_fb_cache", None)
-        st.session_state.pop("summary_text", None)
-        st.session_state.pop("ai_summary_cache", None)
-        st.session_state.pop("api_healthy", None)
-        st.cache_data.clear()
-        st.rerun()
+            """,
+            unsafe_allow_html=True,
+        )
+    with hdr_right:
+        if st.button("Logout", width="stretch", key="top_logout_btn"):
+            st.session_state["access_token"] = None
+            st.session_state["auth_user"] = None
+            st.session_state.pop("teacher_fb_cache", None)
+            st.session_state.pop("summary_text", None)
+            st.session_state.pop("ai_summary_cache", None)
+            st.session_state.pop("api_healthy", None)
+            st.cache_data.clear()
+            st.rerun()
 
 # ─────────────────────────────────────────
 # Admin Screen (MERGED: best of both) + SUBJECTS (REQUIRED)
@@ -1390,14 +1404,14 @@ if role == "Teacher":
 # ─────────────────────────────────────────
 # 1) Load students
 # ─────────────────────────────────────────
-@st.cache_data
-def fetch_students():
-    # ✅ Parent ownership enforcement: use mapped students from /auth/me if present
+@st.cache_data(show_spinner=False)
+def fetch_students(user_id: int | None = None, role_key: str = ""):
+    # ✅ Parent ownership enforcement: use mapped students from /auth/login or /auth/me if present
     auth_user = st.session_state.get("auth_user") or {}
     role_local = (auth_user.get("role") or "").strip().lower()
     mapped_students = auth_user.get("students") if isinstance(auth_user, dict) else None
 
-    if role_local == "parent" and mapped_students:
+    if role_local == "parent" and isinstance(mapped_students, list):
         return mapped_students
 
     resp = requests.get(f"{API_BASE}/students", timeout=20)
@@ -1405,7 +1419,8 @@ def fetch_students():
     return resp.json()
 
 
-students = fetch_students()
+_cur_u = st.session_state.get("auth_user") or {}
+students = fetch_students(_cur_u.get("id"), (_cur_u.get("role") or "").lower())
 
 if not students:
     st.markdown(

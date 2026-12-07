@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, List
 
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from db.session import SessionLocal
@@ -11,53 +10,6 @@ from models.exam import Exam
 from models.marks import Mark
 from models.subject import Subject
 from models.student_db import StudentDB
-
-
-def load_uploaded_marks() -> List[Dict[str, Any]]:
-    """
-    Keeps the SAME output structure as the old JSON store.
-    This is consumed by analytics_service._apply_uploaded_marks_once().
-    """
-    db: Session = SessionLocal()
-    try:
-        try:
-            rows = (
-                db.query(Mark, Exam, Subject, StudentDB)
-                .join(Exam, Mark.exam_id == Exam.id)
-                .join(Subject, Mark.subject_id == Subject.id)
-                .join(StudentDB, Mark.student_id == StudentDB.id)
-                .all()
-            )
-        except OperationalError:
-            # Tables not created yet
-            return []
-
-        out_map: Dict[tuple, Dict[str, Any]] = {}
-
-        for m, e, sub, stu in rows:
-            key = (
-                stu.admission_no,
-                e.exam_name,
-                e.exam_date.isoformat(),
-                e.max_score,
-            )
-
-            if key not in out_map:
-                out_map[key] = {
-                    "admission_no": stu.admission_no,
-                    "exam_name": e.exam_name,
-                    "exam_date": e.exam_date.isoformat(),
-                    "max_score": e.max_score,
-                    "scores": {},
-                }
-
-            # subject_name -> marks_obtained
-            out_map[key]["scores"][sub.name] = m.marks_obtained
-
-        return list(out_map.values())
-
-    finally:
-        db.close()
 
 
 def save_uploaded_marks(rows: List[Dict[str, Any]]) -> None:
