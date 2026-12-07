@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 
 from services.analytics_service import (
     compute_dashboard,
-    compute_parent_class_insights,
+    compute_full_parent_dashboard,
     get_student,
 )
 
@@ -52,13 +52,8 @@ def get_parent_dashboard(
 
     enforce_student_access(user, student, db)
 
-    base = compute_dashboard(student_id)
-    class_insights = compute_parent_class_insights(
+    return compute_full_parent_dashboard(
         student_id=student_id,
         exam_name=exam_name,
+        db=db,
     )
-
-    return {
-        **base,
-        **class_insights,
-    }

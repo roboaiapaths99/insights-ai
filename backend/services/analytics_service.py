@@ -738,3 +738,314 @@ def compute_parent_class_insights(student_id: int, exam_name: str = "Final") -> 
         # NEW (optional/non-breaking): explicit subject stats list for easy table rendering
         "class_subject_stats": class_subject_stats,
     }
+
+
+def compute_full_parent_dashboard(
+    student_id: int,
+    exam_name: str = "Final",
+    db: Session | None = None,
+) -> Dict[str, Any]:
+    """
+    Fast single-session computation for GET /dashboard/parent/{student_id}.
+    Fetches class students, all class marks, and teacher feedback in 3 queries total.
+    """
+    own_db = db is None
+    if own_db:
+        db = _db()
+    assert db is not None
+
+    try:
+        stu_row = db.query(StudentDB).filter(StudentDB.id == student_id).first()
+        if not stu_row:
+            raise ValueError("Student not found")
+        student = _to_student(stu_row)
+
+        class_rows = (
+            db.query(StudentDB)
+            .filter(
+                StudentDB.grade == str(student.grade).strip(),
+                StudentDB.section == str(student.section).strip(),
+            )
+            .order_by(StudentDB.id.asc())
+            .all()
+        )
+        class_students = [_to_student(s) for s in class_rows]
+        student_ids = [s.id for s in class_students] or [student_id]
+
+        # Single bulk query for all marks in this class across all exams
+        all_marks = (
+            db.query(Mark, Exam, Subject)
+            .join(Exam, Mark.exam_id == Exam.id)
+            .join(Subject, Mark.subject_id == Subject.id)
+            .filter(Mark.student_id.in_(student_ids))
+            .order_by(Exam.exam_date.asc(), Exam.id.asc(), Subject.name.asc(), Mark.id.asc())
+            .all()
+        )
+
+        # Separate student's own marks
+        stu_marks = [(m, e, sub) for (m, e, sub) in all_marks if int(m.student_id) == student_id]
+        if not stu_marks:
+            return {
+                "student": student.dict(),
+                "metrics": {},
+                "subject_bar": [],
+                "overall_trend": [],
+                "exam_id": None,
+                "teacher_feedback": None,
+                "class_summary": {},
+                "student_vs_class_subject_avg": [],
+                "highlights": [],
+                "class_trend": [],
+                "class_subject_stats": [],
+            }
+
+        # --- Base dashboard metrics ---
+        total_score = sum(float(m.marks_obtained) for m, _, _ in stu_marks)
+        total_max = sum(float(m.max_marks) for m, _, _ in stu_marks)
+        overall_avg = round((total_score / total_max) * 100, 1) if total_max > 0 else 0.0
+
+        latest_stu_date = max(e.exam_date for _, e, _ in stu_marks)
+        latest_stu_marks = [(m, e, sub) for (m, e, sub) in stu_marks if e.exam_date == latest_stu_date]
+        subject_bar = [
+            {
+                "subject": sub.name,
+                "score": float(m.marks_obtained),
+                "max_score": float(m.max_marks),
+                "percentage": round((float(m.marks_obtained) / float(m.max_marks)) * 100, 1) if m.max_marks else 0.0,
+            }
+            for m, _, sub in latest_stu_marks
+        ]
+        strongest = max(subject_bar, key=lambda x: x["percentage"])
+        weakest = min(subject_bar, key=lambda x: x["percentage"])
+
+        trend_map: Dict[str, Dict[str, float]] = {}
+        exam_order: Dict[str, date] = {}
+        for m, e, _ in stu_marks:
+            exam_order.setdefault(e.exam_name, e.exam_date)
+            d = trend_map.setdefault(e.exam_name, {"total": 0.0, "max": 0.0})
+            d["total"] += float(m.marks_obtained)
+            d["max"] += float(m.max_marks)
+
+        ordered_exam_items = sorted(exam_order.items(), key=lambda x: x[1])
+        overall_trend = [
+            {
+                "exam_name": nm,
+                "exam_date": dt.isoformat(),
+                "percentage": round((trend_map[nm]["total"] / trend_map[nm]["max"]) * 100, 1) if trend_map[nm]["max"] > 0 else 0.0,
+            }
+            for nm, dt in ordered_exam_items
+        ]
+
+        trend_label = "Stable"
+        delta = 0.0
+        if len(overall_trend) >= 2:
+            delta = overall_trend[-1]["percentage"] - overall_trend[0]["percentage"]
+            if delta > 5:
+                trend_label = "Improving"
+            elif delta < -5:
+                trend_label = "Declining"
+
+        metrics = {
+            "overall_average": overall_avg,
+            "strongest_subject": strongest["subject"],
+            "strongest_percentage": strongest["percentage"],
+            "weakest_subject": weakest["subject"],
+            "weakest_percentage": weakest["percentage"],
+            "trend_label": trend_label,
+            "trend_explanation": (
+                "Trend analysis summarizes how the student's overall percentage changes across exams. "
+                "For each exam, we compute: (sum of subject scores / sum of subject max) × 100. "
+                "Then we compare the first exam vs the latest exam: if the change is > +5%, it's Improving; "
+                "if < -5%, it's Declining; otherwise Stable."
+            ),
+            "trend_delta_percentage_points": round(delta, 1),
+        }
+
+        # --- Class insights for selected exam_name ---
+        latest_date_by_name: Dict[str, date] = {}
+        latest_exam_id_by_name: Dict[str, int] = {}
+        for _, e, _ in all_marks:
+            prev_dt = latest_date_by_name.get(e.exam_name)
+            if prev_dt is None or e.exam_date > prev_dt:
+                latest_date_by_name[e.exam_name] = e.exam_date
+                latest_exam_id_by_name[e.exam_name] = int(e.id)
+
+        sel_date = latest_date_by_name.get(exam_name)
+        sel_exam_id = latest_exam_id_by_name.get(exam_name)
+
+        class_summary: Dict[str, Any] = {}
+        class_subject_stats: List[Dict[str, Any]] = []
+        student_vs_class: List[Dict[str, Any]] = []
+        highlights: List[Dict[str, Any]] = []
+        teacher_feedback: Dict[str, Any] | None = None
+
+        if sel_date is not None:
+            sel_marks = [(m, e, sub) for (m, e, sub) in all_marks if e.exam_name == exam_name and e.exam_date == sel_date]
+            by_stu: Dict[int, List[tuple]] = {}
+            by_sub: Dict[str, List[tuple]] = {}
+            for m, _, sub in sel_marks:
+                by_stu.setdefault(int(m.student_id), []).append((m, sub))
+                by_sub.setdefault(sub.name, []).append((m, sub))
+
+            stu_rows = []
+            for s in class_students:
+                s_marks = by_stu.get(s.id, [])
+                ts = sum(float(m.marks_obtained) for m, _ in s_marks)
+                tm = sum(float(m.max_marks) for m, _ in s_marks)
+                pct = round((ts / tm) * 100, 1) if tm > 0 else 0.0
+                stu_rows.append(
+                    {
+                        "student_id": s.id,
+                        "admission_no": s.admission_no or f"DEMO-{s.id:03d}",
+                        "name": s.name,
+                        "percentage": pct,
+                        "subject_marks": [
+                            {
+                                "subject": sub.name,
+                                "score": float(m.marks_obtained),
+                                "max_score": float(m.max_marks),
+                                "percentage": round((float(m.marks_obtained) / float(m.max_marks)) * 100, 1) if m.max_marks else 0.0,
+                            }
+                            for m, sub in s_marks
+                        ],
+                    }
+                )
+
+            stu_rows.sort(key=lambda x: x["percentage"], reverse=True)
+            sel_stu_pct = next((r["percentage"] for r in stu_rows if r["student_id"] == student_id), 0.0)
+            class_summary = {
+                "exam_name": exam_name,
+                "exam_date": sel_date.isoformat(),
+                "class_size": len(stu_rows),
+                "class_avg": round(sum(r["percentage"] for r in stu_rows) / len(stu_rows), 1) if stu_rows else 0.0,
+                "topper": stu_rows[0] if stu_rows else None,
+                "bottom": stu_rows[-1] if stu_rows else None,
+                "student_percentage": sel_stu_pct,
+            }
+
+            class_size = len(student_ids)
+            stats_map: Dict[str, Dict[str, Any]] = {}
+            for sub_name, rows in sorted(by_sub.items()):
+                percs = [
+                    round((float(m.marks_obtained) / float(m.max_marks)) * 100, 1) if m.max_marks else 0.0
+                    for m, _ in rows
+                ]
+                st_dict = {
+                    "subject": sub_name,
+                    "class_average_percentage": round(sum(percs) / len(percs), 1),
+                    "subject_max_percentage": round(max(percs), 1),
+                    "subject_min_percentage": round(min(percs), 1),
+                }
+                class_subject_stats.append(st_dict)
+                stats_map[sub_name] = st_dict
+
+                rows_sorted = sorted(rows, key=lambda x: float(x[0].marks_obtained), reverse=True)
+                rank = None
+                student_row = None
+                for idx, (m, _) in enumerate(rows_sorted, start=1):
+                    if int(m.student_id) == student_id:
+                        rank = idx
+                        student_row = m
+                        break
+                if rank and student_row:
+                    h_type = "TOP" if rank <= 5 else ("BOTTOM" if rank > class_size - 5 else None)
+                    if h_type:
+                        topper_row = rows_sorted[0][0]
+                        tot = sum(float(m.marks_obtained) for m, _ in rows_sorted)
+                        tot_m = sum(float(m.max_marks) for m, _ in rows_sorted)
+                        highlights.append(
+                            {
+                                "subject": sub_name,
+                                "type": h_type,
+                                "rank": rank,
+                                "class_size": class_size,
+                                "student_score": float(student_row.marks_obtained),
+                                "student_max_score": float(student_row.max_marks),
+                                "student_percentage": round((float(student_row.marks_obtained) / float(student_row.max_marks)) * 100, 1) if student_row.max_marks else 0.0,
+                                "topper_score": float(topper_row.marks_obtained),
+                                "topper_max_score": float(topper_row.max_marks),
+                                "topper_percentage": round((float(topper_row.marks_obtained) / float(topper_row.max_marks)) * 100, 1) if topper_row.max_marks else 0.0,
+                                "class_average_percentage": round((tot / tot_m) * 100, 1) if tot_m > 0 else 0.0,
+                            }
+                        )
+
+            for m, sub in sorted(by_stu.get(student_id, []), key=lambda x: x[1].name):
+                sp = round((float(m.marks_obtained) / float(m.max_marks)) * 100, 1) if m.max_marks else 0.0
+                st_info = stats_map.get(sub.name, {})
+                ca = float(st_info.get("class_average_percentage", 0.0))
+                student_vs_class.append(
+                    {
+                        "subject": sub.name,
+                        "student_percentage": sp,
+                        "class_average_percentage": ca,
+                        "subject_max_percentage": float(st_info.get("subject_max_percentage", 0.0)),
+                        "subject_min_percentage": float(st_info.get("subject_min_percentage", 0.0)),
+                        "delta": round(sp - ca, 1),
+                    }
+                )
+
+            if sel_exam_id is not None:
+                fb_row = (
+                    db.query(TeacherFeedback)
+                    .filter(
+                        TeacherFeedback.student_id == student_id,
+                        TeacherFeedback.exam_id == sel_exam_id,
+                    )
+                    .order_by(TeacherFeedback.teacher_user_id.desc())
+                    .first()
+                )
+                if fb_row:
+                    teacher_feedback = {
+                        "exam_id": sel_exam_id,
+                        "exam_name": exam_name,
+                        "remark": fb_row.remark,
+                        "note": fb_row.note,
+                    }
+
+        # --- Class trend across student's exams ---
+        totals_es: Dict[tuple, List[float]] = {}
+        for m, e, _ in all_marks:
+            if e.exam_date != latest_date_by_name.get(e.exam_name):
+                continue
+            acc = totals_es.setdefault((e.exam_name, int(m.student_id)), [0.0, 0.0])
+            acc[0] += float(m.marks_obtained)
+            acc[1] += float(m.max_marks)
+
+        class_trend: List[Dict[str, Any]] = []
+        for nm, _ in ordered_exam_items:
+            dt = latest_date_by_name.get(nm)
+            if not dt:
+                continue
+            percs = [
+                round((totals_es[(nm, sid)][0] / totals_es[(nm, sid)][1]) * 100, 1)
+                if (nm, sid) in totals_es and totals_es[(nm, sid)][1] > 0
+                else 0.0
+                for sid in student_ids
+            ]
+            if percs:
+                class_trend.append(
+                    {
+                        "exam_name": nm,
+                        "exam_date": dt.isoformat(),
+                        "class_average": round(sum(percs) / len(percs), 1),
+                        "topper": round(max(percs), 1),
+                        "bottom": round(min(percs), 1),
+                    }
+                )
+
+        return {
+            "student": student.dict(),
+            "metrics": metrics,
+            "subject_bar": subject_bar,
+            "overall_trend": overall_trend,
+            "exam_id": sel_exam_id,
+            "teacher_feedback": teacher_feedback,
+            "class_summary": class_summary,
+            "student_vs_class_subject_avg": student_vs_class,
+            "highlights": highlights,
+            "class_trend": class_trend,
+            "class_subject_stats": class_subject_stats,
+        }
+    finally:
+        if own_db:
+            db.close()
