@@ -17,6 +17,44 @@ class LoginRequest(BaseModel):
     password: str
 
 
+def _build_user_payload(user: UserDB, db) -> dict:
+    payload = {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+    }
+
+    role_low = (user.role or "").lower()
+    if role_low == "parent":
+        q = (
+            db.query(StudentDB)
+            .join(ParentStudentDB, ParentStudentDB.student_id == StudentDB.id)
+            .filter(ParentStudentDB.parent_user_id == user.id)
+            .order_by(StudentDB.grade.asc(), StudentDB.section.asc(), StudentDB.name.asc())
+        )
+        payload["students"] = [
+            {
+                "id": s.id,
+                "name": s.name,
+                "admission_no": s.admission_no,
+                "grade": s.grade,
+                "section": s.section,
+            }
+            for s in q.all()
+        ]
+    elif role_low == "teacher":
+        rows = (
+            db.query(TeacherAssignmentDB)
+            .filter(TeacherAssignmentDB.teacher_user_id == user.id)
+            .order_by(TeacherAssignmentDB.grade.asc(), TeacherAssignmentDB.section.asc())
+            .all()
+        )
+        payload["assignments"] = [{"grade": r.grade, "section": r.section} for r in rows]
+
+    return payload
+
+
 @router.post("/login")
 def login(payload: LoginRequest):
     db = SessionLocal()
@@ -31,12 +69,7 @@ def login(payload: LoginRequest):
         return {
             "access_token": token,
             "token_type": "bearer",
-            "user": {
-                "id": user.id,
-                "email": user.email,
-                "full_name": user.full_name,
-                "role": user.role,
-            },
+            "user": _build_user_payload(user, db),
         }
     finally:
         db.close()
@@ -46,42 +79,6 @@ def login(payload: LoginRequest):
 def me(user: UserDB = Depends(get_current_user)):
     db = SessionLocal()
     try:
-        payload = {
-            "id": user.id,
-            "full_name": user.full_name,
-            "email": user.email,
-            "role": user.role,
-        }
-
-        # Parent → mapped students
-        if (user.role or "").lower() == "parent":
-            q = (
-                db.query(StudentDB)
-                .join(ParentStudentDB, ParentStudentDB.student_id == StudentDB.id)
-                .filter(ParentStudentDB.parent_user_id == user.id)
-                .order_by(StudentDB.grade.asc(), StudentDB.section.asc(), StudentDB.name.asc())
-            )
-            payload["students"] = [
-                {
-                    "id": s.id,
-                    "name": s.name,
-                    "admission_no": s.admission_no,
-                    "grade": s.grade,
-                    "section": s.section,
-                }
-                for s in q.all()
-            ]
-
-        # Teacher → assigned grade/section(s)
-        if (user.role or "").lower() == "teacher":
-            rows = (
-                db.query(TeacherAssignmentDB)
-                .filter(TeacherAssignmentDB.teacher_user_id == user.id)
-                .order_by(TeacherAssignmentDB.grade.asc(), TeacherAssignmentDB.section.asc())
-                .all()
-            )
-            payload["assignments"] = [{"grade": r.grade, "section": r.section} for r in rows]
-
-        return payload
+        return _build_user_payload(user, db)
     finally:
         db.close()

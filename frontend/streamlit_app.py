@@ -15,6 +15,7 @@ st.set_page_config(
     page_title="Academic Insights",
     page_icon="📘",
     layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
 # ─────────────────────────────────────────
@@ -37,8 +38,6 @@ THEMES = {
     }
 }
 
-st.sidebar.title("School View")
-
 st.session_state["theme"] = "Light"
 theme_choice = "Light"
 theme = THEMES[theme_choice]
@@ -49,9 +48,21 @@ st.markdown(
     .stApp {
         background: linear-gradient(135deg, #ecfdf5 0%, #ffffff 55%, #f0fdfa 100%);
     }
-    section[data-testid="stSidebar"] {
-        background-color: #ffffff !important;
-        border-right: 1px solid #d1fae5;
+    header[data-testid="stHeader"],
+    div[data-testid="stToolbar"],
+    #MainMenu {
+        display: none !important;
+    }
+    .block-container {
+        padding-top: 1rem !important;
+    }
+    section[data-testid="stSidebar"],
+    div[data-testid="stSidebarCollapsedControl"],
+    button[data-testid="stSidebarCollapsedControl"] {
+        display: none !important;
+    }
+    div[data-testid="InputInstructions"] {
+        display: none !important;
     }
     div[data-testid="stMetric"] {
         background-color: #ffffff;
@@ -94,11 +105,12 @@ def _auth_headers() -> dict:
     tok = st.session_state.get("access_token")
     return {"Authorization": f"Bearer {tok}"} if tok else {}
 
-# Keep raw requests methods for /health + for internal use
-_RAW_GET = requests.get
-_RAW_POST = requests.post
-_RAW_PUT = requests.put
-_RAW_DELETE = requests.delete
+# Keep persistent HTTP session for connection pooling (faster API calls)
+_HTTP = requests.Session()
+_RAW_GET = _HTTP.get
+_RAW_POST = _HTTP.post
+_RAW_PUT = _HTTP.put
+_RAW_DELETE = _HTTP.delete
 
 def _merge_headers(existing: dict | None) -> dict:
     base = _auth_headers()
@@ -153,31 +165,7 @@ def _load_me() -> dict:
     except Exception:
         return {}
 
-# Sidebar login/logout
-with st.sidebar:
-    if _LOGO_B64:
-        st.image(str(_LOGO_PATH), width="stretch")
-        st.markdown("<div style='margin-bottom:0.5rem;'></div>", unsafe_allow_html=True)
-    if st.session_state["access_token"]:
-        # ✅ Ensure /auth/me is loaded (role + mappings) after refresh
-        if not st.session_state.get("auth_user") or not isinstance(st.session_state.get("auth_user"), dict):
-            st.session_state["auth_user"] = _load_me() or st.session_state.get("auth_user") or {}
-
-        u = st.session_state.get("auth_user") or {}
-        st.success(f"Logged in: {u.get('email', 'user')}")
-        st.caption(f"Role: {u.get('role', '—')}")
-        if st.button("Logout"):
-            st.session_state["access_token"] = None
-            st.session_state["auth_user"] = None
-            st.session_state.pop("teacher_fb_cache", None)
-            st.session_state.pop("summary_text", None)
-            st.session_state.pop("ai_summary_cache", None)
-            st.cache_data.clear()
-            st.rerun()
-    else:
-        st.caption("Please sign in using the main login panel.")
-
-# Require login (UI 4: Top-Banner Executive — full-screen, sidebar hidden)
+# Require login (UI 4: Top-Banner Executive — full-screen, no sidebar)
 if not st.session_state["access_token"]:
     banner_logo = (
         f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Technula" '
@@ -192,13 +180,15 @@ if not st.session_state["access_token"]:
         button[data-testid="stSidebarCollapsedControl"] {{
             display: none !important;
         }}
-        header[data-testid="stHeader"] {{
-            background: transparent !important;
+        header[data-testid="stHeader"],
+        div[data-testid="stToolbar"],
+        #MainMenu {{
+            display: none !important;
         }}
         .block-container {{
-            padding-top: 1.5rem !important;
+            padding-top: 0.75rem !important;
             padding-bottom: 1rem !important;
-            max-width: 1000px !important;
+            max-width: 1100px !important;
         }}
         div[data-testid="stForm"] {{
             background-color: #ffffff;
@@ -242,29 +232,34 @@ if not st.session_state["access_token"]:
             submitted = st.form_submit_button("Login", type="primary", width="stretch")
 
         if submitted:
-            try:
-                r = _RAW_POST(
-                    f"{API_BASE}/auth/login",
-                    json={"email": email, "password": password},
-                    timeout=20,
-                )
-                r.raise_for_status()
-                data = r.json() or {}
-                st.session_state["access_token"] = data.get("access_token") or data.get("token")
+            with st.spinner("Signing in..."):
+                try:
+                    r = _RAW_POST(
+                        f"{API_BASE}/auth/login",
+                        json={"email": email, "password": password},
+                        timeout=20,
+                    )
+                    r.raise_for_status()
+                    data = r.json() or {}
+                    st.session_state["access_token"] = data.get("access_token") or data.get("token")
+                    st.session_state["api_healthy"] = True
 
-                me = _load_me()
-                st.session_state["auth_user"] = me or data.get("user") or {
-                    "email": data.get("email") or email,
-                    "role": data.get("role"),
-                }
+                    user_obj = data.get("user")
+                    if isinstance(user_obj, dict) and user_obj.get("role"):
+                        st.session_state["auth_user"] = user_obj
+                    else:
+                        st.session_state["auth_user"] = _load_me() or {
+                            "email": data.get("email") or email,
+                            "role": data.get("role"),
+                        }
 
-                if not st.session_state["access_token"]:
-                    st.error("Login succeeded but token missing in response.")
-                else:
-                    st.rerun()
-            except Exception as e:
-                st.error("Login failed. Please check your email and password.")
-                st.text(str(e))
+                    if not st.session_state["access_token"]:
+                        st.error("Login succeeded but token missing in response.")
+                    else:
+                        st.rerun()
+                except Exception as e:
+                    st.error("Login failed. Please check your email and password.")
+                    st.text(str(e))
     st.stop()
 
 # ✅ Ensure /auth/me is loaded (role + mappings) before routing
@@ -278,8 +273,12 @@ role = (st.session_state.get("auth_user") or {}).get("role") or "Parent"
 # Backend health check (REQUIRED: prevents crash when API is down)
 # ─────────────────────────────────────────
 def _api_is_up() -> bool:
+    if st.session_state.get("api_healthy"):
+        return True
     try:
         r = _RAW_GET(f"{API_BASE}/health", timeout=3)
+        if r.ok:
+            st.session_state["api_healthy"] = True
         return r.ok
     except Exception:
         return False
@@ -295,45 +294,59 @@ if not _api_is_up():
     st.stop()
 
 # ─────────────────────────────────────────
-# TOP HEADER / BRANDING
+# TOP HEADER / BRANDING + LOGOUT (NO SIDEBAR)
 # ─────────────────────────────────────────
+_u = st.session_state.get("auth_user") or {}
+_user_email = _u.get("email", "")
 _header_logo = (
     f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Technula Logo" '
-    'style="height:44px;width:auto;object-fit:contain;margin-right:14px;" />'
+    'style="height:40px;width:auto;object-fit:contain;margin-right:14px;" />'
     if _LOGO_B64 else ""
 )
-st.markdown(
-    f"""
-    <div style="
-        display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
-        padding:14px 18px;margin-bottom:1rem;
-        background:#ffffff;border:1px solid {theme["card_border"]};
-        border-radius:16px;box-shadow:0 2px 12px rgba(5,150,105,0.05);
-    ">
-        <div style="display:flex;align-items:center;">
-            {_header_logo}
-            <div>
-                <h1 style="margin:0;font-size:1.55rem;color:{theme["text"]};">Academic Insights</h1>
-                <p style="margin:0.2rem 0 0 0;font-size:0.88rem;color:{theme["muted_text"]};">
-                    A simple, bright view of your child’s progress across subjects &amp; exams.
-                </p>
+hdr_left, hdr_right = st.columns([6.5, 1.2], vertical_alignment="center")
+with hdr_left:
+    st.markdown(
+        f"""
+        <div style="
+            display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
+            padding:12px 18px;margin-bottom:0.75rem;
+            background:#ffffff;border:1px solid {theme["card_border"]};
+            border-radius:16px;box-shadow:0 2px 12px rgba(5,150,105,0.05);
+        ">
+            <div style="display:flex;align-items:center;">
+                {_header_logo}
+                <div>
+                    <h1 style="margin:0;font-size:1.45rem;color:{theme["text"]};">Academic Insights</h1>
+                    <p style="margin:0.15rem 0 0 0;font-size:0.84rem;color:{theme["muted_text"]};">
+                        Signed in as <strong>{_user_email}</strong>
+                    </p>
+                </div>
+            </div>
+            <div style="
+                padding:6px 14px;
+                border-radius:999px;
+                background:{theme["pill_bg"]};
+                border:1px solid {theme["pill_border"]};
+                font-size:0.8rem;
+                color:{theme["pill_text"]};
+                font-weight:600;
+            ">
+                {role} Portal
             </div>
         </div>
-        <div style="
-            padding:6px 14px;
-            border-radius:999px;
-            background:{theme["pill_bg"]};
-            border:1px solid {theme["pill_border"]};
-            font-size:0.8rem;
-            color:{theme["pill_text"]};
-            font-weight:600;
-        ">
-            Fresh Mint · Live Analytics
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+        """,
+        unsafe_allow_html=True,
+    )
+with hdr_right:
+    if st.button("Logout", width="stretch", key="top_logout_btn"):
+        st.session_state["access_token"] = None
+        st.session_state["auth_user"] = None
+        st.session_state.pop("teacher_fb_cache", None)
+        st.session_state.pop("summary_text", None)
+        st.session_state.pop("ai_summary_cache", None)
+        st.session_state.pop("api_healthy", None)
+        st.cache_data.clear()
+        st.rerun()
 
 # ─────────────────────────────────────────
 # Admin Screen (MERGED: best of both) + SUBJECTS (REQUIRED)
@@ -1395,14 +1408,28 @@ def fetch_students():
 students = fetch_students()
 
 if not students:
-    st.info("No students are mapped to your account yet. Please contact the school administrator.")
+    st.markdown(
+        f"""
+        <div style="
+            padding:2rem;text-align:center;margin-top:0.5rem;
+            background:#ffffff;border:1px solid {theme["card_border"]};
+            border-radius:16px;box-shadow:0 2px 12px rgba(5,150,105,0.04);
+        ">
+            <h3 style="margin:0 0 0.4rem 0;color:{theme["text"]};">No Students Linked Yet</h3>
+            <p style="margin:0;color:{theme["muted_text"]};font-size:0.92rem;">
+                No students are mapped to your account yet. Please contact the school administrator.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     st.stop()
 
 student_map = {f"{s['name']} (Grade {s['grade']}{s['section']})": s["id"] for s in students}
 
-st.sidebar.markdown("**Demo School:** Green Valley Public School")
-
-selected_label = st.sidebar.selectbox("Select Student", list(student_map.keys()))
+sel_col1, sel_col2 = st.columns(2)
+with sel_col1:
+    selected_label = st.selectbox("Select Student", list(student_map.keys()))
 selected_id = student_map[selected_label]
 
 # ─────────────────────────────────────────
@@ -1428,7 +1455,8 @@ overall_trend = parent_dash.get("overall_trend", []) or []
 exam_options = [t.get("exam_name") for t in overall_trend if t.get("exam_name")]
 if exam_options:
     default_idx = exam_options.index(initial_exam) if initial_exam in exam_options else len(exam_options) - 1
-    selected_exam = st.sidebar.selectbox("Select Exam", exam_options, index=default_idx, key=selected_exam_key)
+    with sel_col2:
+        selected_exam = st.selectbox("Select Exam", exam_options, index=default_idx, key=selected_exam_key)
     if selected_exam != initial_exam:
         parent_dash = fetch_parent_insights(selected_id, exam_name=selected_exam)
         overall_trend = parent_dash.get("overall_trend", []) or []
