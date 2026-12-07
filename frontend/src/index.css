@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+@layer base {
+  input,
+  textarea,
+  select {
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+}

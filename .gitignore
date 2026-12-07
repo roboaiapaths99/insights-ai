@@ -1,3 +1,6 @@
 bac_env/
 .env
 fro_env/
+node_modules/
+dist/
+__pycache__/

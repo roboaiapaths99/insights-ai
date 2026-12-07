@@ -26,9 +26,7 @@ services:
     container_name: academics_insights_frontend
     restart: always
     ports:
-      - "127.0.0.1:8003:8501"
-    environment:
-      API_URL: http://backend:8000
+      - "127.0.0.1:8003:80"
     depends_on:
       backend:
         condition: service_healthy

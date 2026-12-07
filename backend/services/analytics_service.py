@@ -279,18 +279,29 @@ def class_top_avg_bottom_for_exam(grade: str, section: str, exam_name: str) -> D
         if not exam_date:
             return {"topper": None, "bottom": None, "class_avg": None, "class_size": len(class_students)}
 
+        bulk_rows = (
+            db.query(Mark, Subject)
+            .join(Exam, Mark.exam_id == Exam.id)
+            .join(Subject, Mark.subject_id == Subject.id)
+            .filter(
+                Mark.student_id.in_(student_ids),
+                Exam.exam_name == exam_name,
+                Exam.exam_date == exam_date,
+            )
+            .order_by(Subject.name.asc())
+            .all()
+        )
+
+        by_student: Dict[int, List[tuple]] = {}
+        for m, sub in bulk_rows:
+            by_student.setdefault(int(m.student_id), []).append((m, sub))
+
         rows = []
         for s in class_students:
-            pct = _overall_percentage_for_exam(db, s.id, exam_name, exam_date)
-
-            subj_rows = (
-                db.query(Mark, Exam, Subject)
-                .join(Exam, Mark.exam_id == Exam.id)
-                .join(Subject, Mark.subject_id == Subject.id)
-                .filter(Mark.student_id == s.id, Exam.exam_name == exam_name, Exam.exam_date == exam_date)
-                .order_by(Subject.name.asc())
-                .all()
-            )
+            s_marks = by_student.get(int(s.id), [])
+            total_score = sum(float(m.marks_obtained) for m, _ in s_marks)
+            total_max = sum(float(m.max_marks) for m, _ in s_marks)
+            pct = round((total_score / total_max) * 100, 1) if total_max > 0 else 0.0
 
             subj = [
                 {
@@ -299,7 +310,7 @@ def class_top_avg_bottom_for_exam(grade: str, section: str, exam_name: str) -> D
                     "max_score": float(m.max_marks),
                     "percentage": round((float(m.marks_obtained) / float(m.max_marks)) * 100, 1) if m.max_marks else 0.0,
                 }
-                for (m, _e, sub) in subj_rows
+                for m, sub in s_marks
             ]
 
             rows.append(
@@ -347,35 +358,28 @@ def subject_wise_class_stats_for_exam(grade: str, section: str, exam_name: str) 
         if not exam_date:
             return []
 
-        subjects = _subject_names(db)
-        out: List[Dict[str, Any]] = []
-
-        for sub_name in subjects:
-            rows = (
-                db.query(Mark, Exam, Subject)
-                .join(Exam, Mark.exam_id == Exam.id)
-                .join(Subject, Mark.subject_id == Subject.id)
-                .filter(
-                    Mark.student_id.in_(student_ids),
-                    Exam.exam_name == exam_name,
-                    Exam.exam_date == exam_date,
-                    Subject.name == sub_name,
-                )
-                .all()
+        bulk_rows = (
+            db.query(Mark, Subject)
+            .join(Exam, Mark.exam_id == Exam.id)
+            .join(Subject, Mark.subject_id == Subject.id)
+            .filter(
+                Mark.student_id.in_(student_ids),
+                Exam.exam_name == exam_name,
+                Exam.exam_date == exam_date,
             )
-            if not rows:
-                continue
+            .order_by(Subject.name.asc())
+            .all()
+        )
 
-            percs: List[float] = []
-            for m, _e, _s in rows:
-                if not m.max_marks:
-                    percs.append(0.0)
-                else:
-                    percs.append(round((float(m.marks_obtained) / float(m.max_marks)) * 100, 1))
+        by_sub: Dict[str, List[float]] = {}
+        for m, sub in bulk_rows:
+            pct = round((float(m.marks_obtained) / float(m.max_marks)) * 100, 1) if m.max_marks else 0.0
+            by_sub.setdefault(sub.name, []).append(pct)
 
+        out: List[Dict[str, Any]] = []
+        for sub_name, percs in by_sub.items():
             if not percs:
                 continue
-
             out.append(
                 {
                     "subject": sub_name,
@@ -433,13 +437,18 @@ def subject_wise_class_average_for_exam(grade: str, section: str, exam_name: str
         db.close()
 
 
-def student_vs_class_subject_average(student_id: int, exam_name: str) -> List[Dict[str, Any]]:
+def student_vs_class_subject_average(
+    student_id: int,
+    exam_name: str,
+    stats_rows: List[Dict[str, Any]] | None = None,
+) -> List[Dict[str, Any]]:
     student = get_student(student_id)
     if not student:
         return []
 
     # NEW: get avg+max+min per subject (so UI can show bar chart: student vs avg vs max vs min)
-    stats_rows = subject_wise_class_stats_for_exam(student.grade, student.section, exam_name)
+    if stats_rows is None:
+        stats_rows = subject_wise_class_stats_for_exam(student.grade, student.section, exam_name)
     stats_map = {x["subject"]: x for x in stats_rows}
 
     db = _db()
@@ -507,23 +516,27 @@ def subject_top_bottom_highlights(student_id: int, exam_name: str, top_n: int = 
         if not exam_date:
             return []
 
-        subjects = _subject_names(db)
+        bulk_rows = (
+            db.query(Mark, Subject)
+            .join(Subject, Mark.subject_id == Subject.id)
+            .join(Exam, Mark.exam_id == Exam.id)
+            .filter(
+                Mark.student_id.in_(student_ids),
+                Exam.exam_name == exam_name,
+                Exam.exam_date == exam_date,
+            )
+            .order_by(Subject.name.asc())
+            .all()
+        )
+
+        by_sub: Dict[str, List[tuple]] = {}
+        for m, sub in bulk_rows:
+            by_sub.setdefault(sub.name, []).append((m, sub))
+
         highlights: List[Dict[str, Any]] = []
         class_size = len(student_ids)
 
-        for sub_name in subjects:
-            rows = (
-                db.query(Mark, Subject)
-                .join(Subject, Mark.subject_id == Subject.id)
-                .join(Exam, Mark.exam_id == Exam.id)
-                .filter(
-                    Mark.student_id.in_(student_ids),
-                    Exam.exam_name == exam_name,
-                    Exam.exam_date == exam_date,
-                    Subject.name == sub_name,
-                )
-                .all()
-            )
+        for sub_name, rows in by_sub.items():
             if not rows:
                 continue
 
@@ -579,6 +592,8 @@ def subject_top_bottom_highlights(student_id: int, exam_name: str, top_n: int = 
 
 
 def class_trend_for_exams(grade: str, section: str, exam_names: List[str]) -> List[Dict[str, Any]]:
+    if not exam_names:
+        return []
     class_students = list_class_students(grade, section)
     if not class_students:
         return []
@@ -588,12 +603,40 @@ def class_trend_for_exams(grade: str, section: str, exam_names: List[str]) -> Li
 
     db = _db()
     try:
+        bulk_rows = (
+            db.query(Mark, Exam)
+            .join(Exam, Mark.exam_id == Exam.id)
+            .filter(Mark.student_id.in_(student_ids), Exam.exam_name.in_(exam_names))
+            .order_by(Exam.exam_date.desc())
+            .all()
+        )
+
+        latest_date_by_name: Dict[str, date] = {}
+        totals_by_exam_student: Dict[tuple, List[float]] = {}
+
+        for m, e in bulk_rows:
+            if e.exam_name not in latest_date_by_name:
+                latest_date_by_name[e.exam_name] = e.exam_date
+            if e.exam_date != latest_date_by_name[e.exam_name]:
+                continue
+            key = (e.exam_name, int(m.student_id))
+            acc = totals_by_exam_student.setdefault(key, [0.0, 0.0])
+            acc[0] += float(m.marks_obtained)
+            acc[1] += float(m.max_marks)
+
         for exam_name in exam_names:
-            exam_date = _latest_exam_date_for_class(db, student_ids, exam_name)
+            exam_date = latest_date_by_name.get(exam_name)
             if not exam_date:
                 continue
 
-            percs = [_overall_percentage_for_exam(db, sid, exam_name, exam_date) for sid in student_ids]
+            percs = []
+            for sid in student_ids:
+                acc = totals_by_exam_student.get((exam_name, sid))
+                if acc and acc[1] > 0:
+                    percs.append(round((acc[0] / acc[1]) * 100, 1))
+                else:
+                    percs.append(0.0)
+
             if not percs:
                 continue
 
@@ -681,13 +724,17 @@ def compute_parent_class_insights(student_id: int, exam_name: str = "Final") -> 
         # keep non-breaking; UI can ignore if not present
         pass
 
+    class_subject_stats = subject_wise_class_stats_for_exam(student.grade, student.section, exam_name)
+
     return {
         "exam_id": exam_id,
         "teacher_feedback": teacher_feedback,
         "class_summary": class_summary,
-        "student_vs_class_subject_avg": student_vs_class_subject_average(student_id, exam_name),
+        "student_vs_class_subject_avg": student_vs_class_subject_average(
+            student_id, exam_name, stats_rows=class_subject_stats
+        ),
         "highlights": subject_top_bottom_highlights(student_id, exam_name, top_n=5),
         "class_trend": class_trend_for_exams(student.grade, student.section, ordered_exam_names),
         # NEW (optional/non-breaking): explicit subject stats list for easy table rendering
-        "class_subject_stats": subject_wise_class_stats_for_exam(student.grade, student.section, exam_name),
+        "class_subject_stats": class_subject_stats,
     }
