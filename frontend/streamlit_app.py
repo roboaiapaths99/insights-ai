@@ -177,29 +177,42 @@ with st.sidebar:
     else:
         st.caption("Please sign in using the main login panel.")
 
-# Require login (UI 4: Top-Banner Executive)
+# Require login (UI 4: Top-Banner Executive — full-screen, sidebar hidden)
 if not st.session_state["access_token"]:
     banner_logo = (
         f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Technula" '
-        'style="height:40px;width:auto;object-fit:contain;" />'
+        'style="height:38px;width:auto;object-fit:contain;" />'
         if _LOGO_B64 else '<strong style="font-size:1.1rem;color:#0f172a;">TECHNULA</strong>'
     )
     st.markdown(
         f"""
         <style>
+        section[data-testid="stSidebar"],
+        div[data-testid="stSidebarCollapsedControl"],
+        button[data-testid="stSidebarCollapsedControl"] {{
+            display: none !important;
+        }}
+        header[data-testid="stHeader"] {{
+            background: transparent !important;
+        }}
+        .block-container {{
+            padding-top: 1.5rem !important;
+            padding-bottom: 1rem !important;
+            max-width: 1000px !important;
+        }}
         div[data-testid="stForm"] {{
             background-color: #ffffff;
             border: 1px solid #d1fae5;
             border-radius: 18px;
-            padding: 1.5rem 1.75rem;
-            box-shadow: 0 6px 24px rgba(5, 150, 105, 0.06);
+            padding: 1.35rem 1.65rem;
+            box-shadow: 0 8px 28px rgba(5, 150, 105, 0.07);
         }}
         </style>
         <div style="
             display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
             background:#ffffff;border:1px solid {theme["card_border"]};
-            border-radius:16px;padding:14px 22px;margin-bottom:2rem;
-            box-shadow:0 2px 12px rgba(5,150,105,0.04);
+            border-radius:16px;padding:12px 20px;margin-bottom:1.5rem;
+            box-shadow:0 2px 12px rgba(5,150,105,0.05);
         ">
             {banner_logo}
             <span style="
