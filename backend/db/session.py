@@ -23,16 +23,26 @@ if DB_URL.startswith(("http://", "https://")):
     )
 
 connect_args = {}
+engine_kwargs = {}
 if DB_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
-elif "supabase." in DB_URL and "sslmode=" not in DB_URL:
-    connect_args = {"sslmode": "require"}
+else:
+    if "supabase." in DB_URL and "sslmode=" not in DB_URL:
+        connect_args = {"sslmode": "require"}
+    # Keep total connections across Gunicorn workers well under Supabase Session Pooler's 15-client limit
+    engine_kwargs = {
+        "pool_size": 3,
+        "max_overflow": 2,
+        "pool_timeout": 30,
+        "pool_recycle": 300,
+    }
 
 engine = create_engine(
     DB_URL,
     connect_args=connect_args,
     pool_pre_ping=True,
     future=True,
+    **engine_kwargs,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)

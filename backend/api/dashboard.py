@@ -22,7 +22,7 @@ def get_dashboard_data(
     user=Depends(require_role(["Parent", "Teacher", "Admin"])),
     db: Session = Depends(get_db),
 ):
-    student = get_student(student_id)
+    student = get_student(student_id, db=db)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
 
@@ -46,7 +46,7 @@ def get_parent_dashboard(
     - student dashboard data
     - class comparison insights (for selected exam)
     """
-    student = get_student(student_id)
+    student = get_student(student_id, db=db)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
 

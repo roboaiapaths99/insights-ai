@@ -67,16 +67,20 @@ def list_students() -> list[Student]:
         db.close()
 
 
-def get_student(student_id: int) -> Student | None:
+def get_student(student_id: int, db: Session | None = None) -> Student | None:
     """
     Used by parent dashboard selection.
     """
-    db = _db()
+    own_db = db is None
+    if own_db:
+        db = _db()
+    assert db is not None
     try:
         s = db.query(StudentDB).filter(StudentDB.id == student_id).first()
         return _to_student(s) if s else None
     finally:
-        db.close()
+        if own_db:
+            db.close()
 
 
 def get_admission_no(student_id: int) -> str:
