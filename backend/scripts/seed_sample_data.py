@@ -14,8 +14,34 @@ from models.teacher_assignment_db import TeacherAssignmentDB
 from models.teacher_feedback import TeacherFeedback
 
 
+FIRST_NAMES = [
+    "Aarav", "Diya", "Rohan", "Ananya", "Kabir",
+    "Meera", "Vivaan", "Saanvi", "Aditya", "Ishaan",
+    "Kavya", "Arjun", "Navya", "Reyansh", "Myra",
+    "Vihaan", "Aadhya", "Sai", "Pari", "Krishna",
+    "Riya", "Dev", "Tara", "Yash", "Nisha",
+]
+
+LAST_NAMES = [
+    "Sharma", "Patel", "Verma", "Iyer", "Nair",
+    "Joshi", "Reddy", "Gupta", "Mehta", "Kulkarni",
+]
+
+
+def _score_for(student_idx: int, exam_idx: int, subj_idx: int) -> float:
+    """Deterministic, realistic score (55..98) with steady improvement across exams."""
+    base = 64 + ((student_idx * 7 + subj_idx * 5) % 24)
+    trend = exam_idx * 3  # +0 Unit 1, +3 Mid Term, +6 Final
+    val = min(98, max(52, base + trend))
+    # Keep Aarav (#0) strong in CS (4) & Maths (0), weaker in Social Studies (3)
+    if student_idx == 0:
+        overrides = [84, 80, 78, 68, 90]
+        val = min(98, overrides[subj_idx] + exam_idx * 4)
+    return float(val)
+
+
 def main() -> None:
-    print("\n=== Seeding Sample Academic Data ===\n")
+    print("\n=== Seeding 50 Students & Academic Data ===\n")
     db = SessionLocal()
     try:
         # 1. Subjects
@@ -26,40 +52,36 @@ def main() -> None:
             "Social Studies",
             "Computer Science",
         ]
-        subjects: dict[str, Subject] = {}
+        subjects: list[Subject] = []
         for nm in subject_names:
             sub = db.query(Subject).filter(Subject.name == nm).first()
             if not sub:
                 sub = Subject(name=nm)
                 db.add(sub)
                 db.flush()
-            subjects[nm] = sub
+            subjects.append(sub)
 
-        # 2. Students (Grade 6A)
-        student_defs = [
-            ("GVPS-6A-001", "Aarav Sharma", "6", "A"),
-            ("GVPS-6A-002", "Diya Patel", "6", "A"),
-            ("GVPS-6A-003", "Rohan Verma", "6", "A"),
-            ("GVPS-6A-004", "Ananya Iyer", "6", "A"),
-            ("GVPS-6A-005", "Kabir Nair", "6", "A"),
-            ("GVPS-6A-006", "Meera Joshi", "6", "A"),
-        ]
-        students: dict[str, StudentDB] = {}
-        for adm, name, grade, section in student_defs:
+        # 2. 50 Students (25 in Grade 6A, 25 in Grade 6B)
+        students: list[StudentDB] = []
+        for i in range(50):
+            section = "A" if i < 25 else "B"
+            num = (i % 25) + 1
+            adm = f"GVPS-6{section}-{num:03d}"
+            name = f"{FIRST_NAMES[i % len(FIRST_NAMES)]} {LAST_NAMES[i % len(LAST_NAMES)]}"
             st = db.query(StudentDB).filter(StudentDB.admission_no == adm).first()
             if not st:
-                st = StudentDB(name=name, admission_no=adm, grade=grade, section=section)
+                st = StudentDB(name=name, admission_no=adm, grade="6", section=section)
                 db.add(st)
                 db.flush()
-            students[adm] = st
+            students.append(st)
 
-        # 3. Exams
+        # 3. 3 Exams
         exam_defs = [
             ("Unit 1", date(2025, 10, 15), 100),
             ("Mid Term", date(2025, 12, 10), 100),
             ("Final", date(2026, 3, 5), 100),
         ]
-        exams: dict[str, Exam] = {}
+        exams: list[Exam] = []
         for exam_name, exam_date, max_score in exam_defs:
             ex = (
                 db.query(Exam)
@@ -70,118 +92,100 @@ def main() -> None:
                 ex = Exam(exam_name=exam_name, exam_date=exam_date, max_score=max_score)
                 db.add(ex)
                 db.flush()
-            exams[exam_name] = ex
+            exams.append(ex)
 
-        # 4. Marks (Mathematics, Science, English, Social Studies, Computer Science)
-        sample_scores = {
-            "Unit 1": {
-                "GVPS-6A-001": [84, 80, 78, 68, 90],
-                "GVPS-6A-002": [92, 88, 86, 84, 91],
-                "GVPS-6A-003": [72, 70, 74, 76, 75],
-                "GVPS-6A-004": [86, 84, 88, 82, 85],
-                "GVPS-6A-005": [64, 62, 68, 70, 66],
-                "GVPS-6A-006": [78, 76, 82, 80, 79],
-            },
-            "Mid Term": {
-                "GVPS-6A-001": [88, 84, 81, 71, 93],
-                "GVPS-6A-002": [94, 90, 88, 85, 92],
-                "GVPS-6A-003": [74, 72, 76, 78, 77],
-                "GVPS-6A-004": [87, 86, 90, 84, 86],
-                "GVPS-6A-005": [66, 65, 70, 72, 68],
-                "GVPS-6A-006": [80, 78, 84, 82, 81],
-            },
-            "Final": {
-                "GVPS-6A-001": [92, 88, 84, 74, 96],
-                "GVPS-6A-002": [96, 93, 90, 88, 94],
-                "GVPS-6A-003": [76, 74, 78, 80, 79],
-                "GVPS-6A-004": [89, 87, 92, 85, 88],
-                "GVPS-6A-005": [68, 66, 72, 75, 70],
-                "GVPS-6A-006": [82, 80, 86, 84, 83],
-            },
+        # 4. Marks (50 students x 5 subjects x 3 exams = 750 marks)
+        existing_marks = {
+            (m.exam_id, m.student_id, m.subject_id): m
+            for m in db.query(Mark).all()
         }
-
-        for exam_name, adm_map in sample_scores.items():
-            ex = exams[exam_name]
-            for adm, vals in adm_map.items():
-                st = students[adm]
-                for sub_name, score in zip(subject_names, vals):
-                    sub = subjects[sub_name]
-                    m = (
-                        db.query(Mark)
-                        .filter(
-                            Mark.exam_id == ex.id,
-                            Mark.student_id == st.id,
-                            Mark.subject_id == sub.id,
+        for e_idx, ex in enumerate(exams):
+            for s_idx, st in enumerate(students):
+                for sub_idx, sub in enumerate(subjects):
+                    score_val = _score_for(s_idx, e_idx, sub_idx)
+                    key = (ex.id, st.id, sub.id)
+                    if key not in existing_marks:
+                        db.add(
+                            Mark(
+                                exam_id=ex.id,
+                                student_id=st.id,
+                                subject_id=sub.id,
+                                marks_obtained=score_val,
+                                max_marks=100.0,
+                            )
                         )
-                        .first()
-                    )
-                    if not m:
-                        m = Mark(
-                            exam_id=ex.id,
-                            student_id=st.id,
-                            subject_id=sub.id,
-                            marks_obtained=float(score),
-                            max_marks=100.0,
-                        )
-                        db.add(m)
                     else:
-                        m.marks_obtained = float(score)
-                        m.max_marks = 100.0
+                        existing_marks[key].marks_obtained = score_val
+                        existing_marks[key].max_marks = 100.0
 
-        # 5. Parent & Teacher Mappings (if demo users exist)
-        parent_user = db.query(UserDB).filter(UserDB.email == "parent@example.com").first()
-        teacher_user = db.query(UserDB).filter(UserDB.email == "teacher@example.com").first()
-        aarav = students["GVPS-6A-001"]
+        # 5. Assign already-present Teacher & Parent users
+        teachers = db.query(UserDB).filter(UserDB.role == "Teacher").all()
+        parents = db.query(UserDB).filter(UserDB.role == "Parent").all()
 
-        if parent_user:
-            link = (
-                db.query(ParentStudentDB)
-                .filter(
-                    ParentStudentDB.parent_user_id == parent_user.id,
-                    ParentStudentDB.student_id == aarav.id,
+        for t in teachers:
+            for sec in ("A", "B"):
+                exists = (
+                    db.query(TeacherAssignmentDB)
+                    .filter(
+                        TeacherAssignmentDB.teacher_user_id == t.id,
+                        TeacherAssignmentDB.grade == "6",
+                        TeacherAssignmentDB.section == sec,
+                    )
+                    .first()
                 )
-                .first()
-            )
-            if not link:
-                db.add(ParentStudentDB(parent_user_id=parent_user.id, student_id=aarav.id))
+                if not exists:
+                    db.add(TeacherAssignmentDB(teacher_user_id=t.id, grade="6", section=sec))
 
-        if teacher_user:
-            assign = (
-                db.query(TeacherAssignmentDB)
-                .filter(
-                    TeacherAssignmentDB.teacher_user_id == teacher_user.id,
-                    TeacherAssignmentDB.grade == "6",
-                    TeacherAssignmentDB.section == "A",
+        # Link each existing parent to 2 students (e.g. Aarav Sharma & Diya Patel for first parent)
+        for p_idx, p in enumerate(parents):
+            for offset in (0, 1):
+                st = students[(p_idx * 2 + offset) % len(students)]
+                exists = (
+                    db.query(ParentStudentDB)
+                    .filter(
+                        ParentStudentDB.parent_user_id == p.id,
+                        ParentStudentDB.student_id == st.id,
+                    )
+                    .first()
                 )
-                .first()
-            )
-            if not assign:
-                db.add(TeacherAssignmentDB(teacher_user_id=teacher_user.id, grade="6", section="A"))
+                if not exists:
+                    db.add(ParentStudentDB(parent_user_id=p.id, student_id=st.id))
 
-            # 6. Teacher Feedback for Aarav on Final exam
-            final_exam = exams["Final"]
+        # 6. Seed Teacher Feedback on Final exam for top students
+        final_exam = exams[-1]
+        teacher_id = teachers[0].id if teachers else None
+        sample_notes = [
+            ("Excellent", "Strong analytical skills in Computer Science & Maths; keep practicing Social Studies outlines."),
+            ("Good", "Consistent effort across all subjects and active class participation."),
+            ("Good", "Steady improvement in Science; continue regular weekly revision."),
+        ]
+        for idx, (remark, note) in enumerate(sample_notes):
+            st = students[idx]
             fb = (
                 db.query(TeacherFeedback)
                 .filter(
-                    TeacherFeedback.student_id == aarav.id,
+                    TeacherFeedback.student_id == st.id,
                     TeacherFeedback.exam_id == final_exam.id,
-                    TeacherFeedback.teacher_user_id == teacher_user.id,
+                    TeacherFeedback.teacher_user_id == teacher_id,
                 )
                 .first()
             )
             if not fb:
                 db.add(
                     TeacherFeedback(
-                        teacher_user_id=teacher_user.id,
-                        student_id=aarav.id,
+                        teacher_user_id=teacher_id,
+                        student_id=st.id,
                         exam_id=final_exam.id,
-                        remark="Excellent",
-                        note="Curious learner in lab sessions and class discussions. Encourage structured bullet-point outlines in Social Studies.",
+                        remark=remark,
+                        note=note,
                     )
                 )
 
         db.commit()
-        print("✅ Sample subjects, 6 students, 3 exams, 90 marks, mappings, and teacher feedback seeded!")
+        print(
+            f"✅ Seeded {len(students)} students, {len(subjects)} subjects, "
+            f"{len(exams)} exams (750 marks), assigned {len(teachers)} teacher(s) & {len(parents)} parent(s)!"
+        )
     except Exception:
         db.rollback()
         raise
