@@ -31,8 +31,8 @@ services:
       # Supabase. Otherwise the local Compose PostgreSQL service is used.
       DATABASE_URL: ${DATABASE_URL:-postgresql://admin:admin123@db:5432/academics_db}
       SUPABASE_DB_URL: ${SUPABASE_DB_URL:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      OPENAI_MODEL: ${OPENAI_MODEL}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       CORS_ORIGINS: '["http://insights.agpkacademy.in", "https://insights.agpkacademy.in"]'
 

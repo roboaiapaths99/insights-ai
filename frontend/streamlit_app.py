@@ -1,8 +1,15 @@
 import os
+import base64
+from pathlib import Path
 import requests
 import streamlit as st
 
 API_BASE = os.environ.get("API_URL", "http://127.0.0.1:8000")
+
+_LOGO_PATH = Path(__file__).resolve().parent / "assets" / "technula_logo.png"
+_LOGO_B64 = ""
+if _LOGO_PATH.exists():
+    _LOGO_B64 = base64.b64encode(_LOGO_PATH.read_bytes()).decode("utf-8")
 
 st.set_page_config(
     page_title="Academic Insights",
@@ -11,29 +18,69 @@ st.set_page_config(
 )
 
 # ─────────────────────────────────────────
-# THEME CONFIG (LIGHT ONLY)
+# THEME CONFIG (FRESH MINT DAYLIGHT)
 # ─────────────────────────────────────────
 THEMES = {
     "Light": {
-        "bg": "#ffffff",
-        "text": "#222222",
-        "muted_text": "#555555",
-        "accent": "#2196f3",
-        "accent_soft": "rgba(33,150,243,0.06)",
-        "pill_border": "#ff9800",
-        "pill_text": "#ff9800",
-        "card_border": "rgba(0,0,0,0.08)",
-        "card_bg": "rgba(0,0,0,0.02)",
-        "footer_text": "#888888",
+        "bg": "#f4fbf8",
+        "text": "#0f172a",
+        "muted_text": "#475569",
+        "accent": "#059669",
+        "accent_soft": "rgba(5, 150, 105, 0.08)",
+        "pill_border": "#a7f3d0",
+        "pill_bg": "#ecfdf5",
+        "pill_text": "#047857",
+        "card_border": "#d1fae5",
+        "card_bg": "#ffffff",
+        "soft_bg": "#ecfdf5",
+        "footer_text": "#64748b",
     }
 }
 
 st.sidebar.title("School View")
 
-# Removed Dark theme toggle (Light only)
 st.session_state["theme"] = "Light"
 theme_choice = "Light"
 theme = THEMES[theme_choice]
+
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background: linear-gradient(135deg, #ecfdf5 0%, #ffffff 55%, #f0fdfa 100%);
+    }
+    section[data-testid="stSidebar"] {
+        background-color: #ffffff !important;
+        border-right: 1px solid #d1fae5;
+    }
+    div[data-testid="stMetric"] {
+        background-color: #ffffff;
+        border: 1px solid #d1fae5;
+        border-radius: 16px;
+        padding: 14px 18px;
+        box-shadow: 0 2px 10px rgba(5, 150, 105, 0.04);
+    }
+    div[data-testid="stMetricLabel"] {
+        color: #475569 !important;
+        font-size: 0.8rem !important;
+    }
+    div[data-testid="stMetricValue"] {
+        color: #0f172a !important;
+        font-weight: 700 !important;
+    }
+    .stButton > button[kind="primary"] {
+        background-color: #059669 !important;
+        border-color: #059669 !important;
+        border-radius: 10px !important;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background-color: #047857 !important;
+        border-color: #047857 !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 # ─────────────────────────────────────────
 # AUTH (Streamlit Login + JWT)
@@ -108,6 +155,9 @@ def _load_me() -> dict:
 
 # Sidebar login/logout
 with st.sidebar:
+    if _LOGO_B64:
+        st.image(str(_LOGO_PATH), width="stretch")
+        st.markdown("<div style='margin-bottom:0.5rem;'></div>", unsafe_allow_html=True)
     if st.session_state["access_token"]:
         # ✅ Ensure /auth/me is loaded (role + mappings) after refresh
         if not st.session_state.get("auth_user") or not isinstance(st.session_state.get("auth_user"), dict):
@@ -119,6 +169,10 @@ with st.sidebar:
         if st.button("Logout"):
             st.session_state["access_token"] = None
             st.session_state["auth_user"] = None
+            st.session_state.pop("teacher_fb_cache", None)
+            st.session_state.pop("summary_text", None)
+            st.session_state.pop("ai_summary_cache", None)
+            st.cache_data.clear()
             st.rerun()
     else:
         st.markdown("### 🔐 Login")
@@ -152,7 +206,27 @@ with st.sidebar:
 
 # Require login
 if not st.session_state["access_token"]:
-    st.info("Please login to continue.")
+    logo_html = (
+        f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Technula Logo" '
+        'style="max-width:260px;height:auto;margin-bottom:1rem;" />'
+        if _LOGO_B64 else ""
+    )
+    st.markdown(
+        f"""
+        <div style="
+            max-width:520px;margin:2rem auto;padding:2rem;text-align:center;
+            background:#ffffff;border:1px solid {theme["card_border"]};
+            border-radius:20px;box-shadow:0 4px 20px rgba(5,150,105,0.06);
+        ">
+            {logo_html}
+            <h2 style="margin:0 0 0.5rem 0;color:{theme["text"]};">📘 Academic Insights</h2>
+            <p style="margin:0;color:{theme["muted_text"]};font-size:0.95rem;">
+                Please sign in using the sidebar to access your dashboard.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     st.stop()
 
 # ✅ Ensure /auth/me is loaded (role + mappings) before routing
@@ -185,24 +259,38 @@ if not _api_is_up():
 # ─────────────────────────────────────────
 # TOP HEADER / BRANDING
 # ─────────────────────────────────────────
+_header_logo = (
+    f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Technula Logo" '
+    'style="height:44px;width:auto;object-fit:contain;margin-right:14px;" />'
+    if _LOGO_B64 else ""
+)
 st.markdown(
     f"""
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
-        <div>
-            <h1 style="margin-bottom:0;color:{theme["text"]};">📘 Academic Insights</h1>
-            <p style="margin-top:0.35rem;margin-bottom:0;color:{theme["muted_text"]};">
-                A simple view of your child’s progress across subjects &amp; exams.
-            </p>
+    <div style="
+        display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
+        padding:14px 18px;margin-bottom:1rem;
+        background:#ffffff;border:1px solid {theme["card_border"]};
+        border-radius:16px;box-shadow:0 2px 12px rgba(5,150,105,0.05);
+    ">
+        <div style="display:flex;align-items:center;">
+            {_header_logo}
+            <div>
+                <h1 style="margin:0;font-size:1.55rem;color:{theme["text"]};">Academic Insights</h1>
+                <p style="margin:0.2rem 0 0 0;font-size:0.88rem;color:{theme["muted_text"]};">
+                    A simple, bright view of your child’s progress across subjects &amp; exams.
+                </p>
+            </div>
         </div>
         <div style="
-            padding:4px 12px;
+            padding:6px 14px;
             border-radius:999px;
+            background:{theme["pill_bg"]};
             border:1px solid {theme["pill_border"]};
             font-size:0.8rem;
             color:{theme["pill_text"]};
-            font-weight:500;
+            font-weight:600;
         ">
-            Latest Exam · DB + Upload Ready
+            Fresh Mint · Live Analytics
         </div>
     </div>
     """,
@@ -1116,14 +1204,13 @@ if role == "Teacher":
                                         )
                                         fb_post.raise_for_status()
 
-                                        # ✅ update cache so table shows immediately after rerun
+                                        # ✅ invalidate cached feedback for this exam so table shows updated values after rerun
                                         try:
-                                            if "teacher_fb_cache" not in st.session_state:
-                                                st.session_state["teacher_fb_cache"] = {}
-                                            cache_key = _fb_cache_key(int(exam_id), [int(student_id)])
-                                            cached = st.session_state["teacher_fb_cache"].get(cache_key) or {}
-                                            cached[int(student_id)] = {"remark": remark, "note": (note or "").strip()}
-                                            st.session_state["teacher_fb_cache"][cache_key] = cached
+                                            fb_cache = st.session_state.get("teacher_fb_cache")
+                                            if isinstance(fb_cache, dict):
+                                                prefix = f"fb:{int(exam_id)}:"
+                                                for k in [key for key in fb_cache if str(key).startswith(prefix)]:
+                                                    fb_cache.pop(k, None)
                                         except Exception:
                                             pass
 
@@ -1281,61 +1368,43 @@ selected_label = st.sidebar.selectbox("Select Student", list(student_map.keys())
 selected_id = student_map[selected_label]
 
 # ─────────────────────────────────────────
-# 2) Fetch dashboard data (UPDATED ROUTE)
-# ─────────────────────────────────────────
-def fetch_dashboard(student_id: int):
-    headers = _auth_headers()
-
-    # ✅ Parent must use parent endpoint (ownership-safe)
-    if st.session_state.get("role") == "Parent":
-        resp = requests.get(
-            f"{API_BASE}/dashboard/parent/{student_id}",
-            params={"exam_name": "Final"},
-            headers=headers,
-            timeout=30,
-        )
-    else:
-        resp = requests.get(
-            f"{API_BASE}/dashboard/{student_id}/dashboard-data",
-            headers=headers,
-            timeout=30,
-        )
-
-    resp.raise_for_status()
-    return resp.json()
-
-
-
-dashboard = fetch_dashboard(selected_id)
-
-student = dashboard.get("student", {})
-metrics = dashboard.get("metrics", {}) or {}
-subject_bar = dashboard.get("subject_bar", []) or []
-overall_trend = dashboard.get("overall_trend", []) or []
-
-# ─────────────────────────────────────────
-# Fetch Parent Class Insights BEFORE charts, so class_summary/class_trend exist.
+# 2) Fetch dashboard data (single call + exam selector)
 # ─────────────────────────────────────────
 def fetch_parent_insights(student_id: int, exam_name: str = "Final"):
-    resp = requests.get(f"{API_BASE}/dashboard/parent/{student_id}", params={"exam_name": exam_name}, timeout=20)
+    resp = requests.get(
+        f"{API_BASE}/dashboard/parent/{student_id}",
+        params={"exam_name": exam_name},
+        headers=_auth_headers(),
+        timeout=30,
+    )
     resp.raise_for_status()
     return resp.json()
 
 
-try:
-    parent_dash = fetch_parent_insights(selected_id, exam_name="Final")
-    class_summary = parent_dash.get("class_summary", {}) or {}
-    student_vs_class = parent_dash.get("student_vs_class_subject_avg", []) or []
-    highlights = parent_dash.get("highlights", []) or []
-    class_trend = parent_dash.get("class_trend", []) or []
-    class_subject_stats = parent_dash.get("class_subject_stats", []) or []
-except Exception:
-    parent_dash = {}
-    class_summary = {}
-    student_vs_class = []
-    highlights = []
-    class_trend = []
-    class_subject_stats = []
+selected_exam_key = f"selected_exam_{selected_id}"
+initial_exam = st.session_state.get(selected_exam_key, "Final")
+
+parent_dash = fetch_parent_insights(selected_id, exam_name=initial_exam)
+overall_trend = parent_dash.get("overall_trend", []) or []
+
+exam_options = [t.get("exam_name") for t in overall_trend if t.get("exam_name")]
+if exam_options:
+    default_idx = exam_options.index(initial_exam) if initial_exam in exam_options else len(exam_options) - 1
+    selected_exam = st.sidebar.selectbox("Select Exam", exam_options, index=default_idx, key=selected_exam_key)
+    if selected_exam != initial_exam:
+        parent_dash = fetch_parent_insights(selected_id, exam_name=selected_exam)
+        overall_trend = parent_dash.get("overall_trend", []) or []
+else:
+    selected_exam = initial_exam
+
+student = parent_dash.get("student", {})
+metrics = parent_dash.get("metrics", {}) or {}
+subject_bar = parent_dash.get("subject_bar", []) or []
+class_summary = parent_dash.get("class_summary", {}) or {}
+student_vs_class = parent_dash.get("student_vs_class_subject_avg", []) or []
+highlights = parent_dash.get("highlights", []) or []
+class_trend = parent_dash.get("class_trend", []) or []
+class_subject_stats = parent_dash.get("class_subject_stats", []) or []
 
 # ─────────────────────────────────────────
 # 3) Header info
@@ -1417,14 +1486,14 @@ else:
     st.markdown(
         f"""
         <div style="
-            padding:10px 12px;
-            border-radius:8px;
-            border:1px solid {theme["card_border"]};
-            background-color:{theme["card_bg"]};
+            padding:12px 16px;
+            border-radius:14px;
+            border:1px solid {theme["pill_border"]};
+            background-color:{theme["soft_bg"]};
             color:{theme["text"]};
             margin-top:0.75rem;
         ">
-            <strong>Quick Summary:</strong> {quick_line}
+            <strong style="color:{theme["pill_text"]};">Quick Summary:</strong> {quick_line}
         </div>
         """,
         unsafe_allow_html=True,
@@ -1496,12 +1565,12 @@ else:
                 barmode="group",
                 text_auto=True,
             )
-            # Keep consistent colors (same pattern always)
+            # Keep consistent Fresh Mint Daylight colors
             color_map = {
-                "Student": "#1f77b4",        # Plotly default blue
-                "Class Average": "#ff7f0e",  # Plotly default orange
-                "Subject Max": "#2ca02c",    # green
-                "Subject Min": "#d62728",    # red
+                "Student": "#059669",        # emerald-600
+                "Class Average": "#94a3b8",  # slate-400
+                "Subject Max": "#0d9488",    # teal-600
+                "Subject Min": "#f59e0b",    # amber-500
             }
             for tr in fig.data:
                 if tr.name in color_map:
@@ -1511,6 +1580,9 @@ else:
                 yaxis_title="Percentage",
                 xaxis_title="Subject",
                 legend_title="",
+                plot_bgcolor="rgba(255,255,255,0.85)",
+                paper_bgcolor="rgba(0,0,0,0)",
+                yaxis=dict(gridcolor="#ecfdf5"),
             )
 
             st.plotly_chart(fig, width="stretch")
@@ -1583,23 +1655,25 @@ else:
                 y=y_cols,
                 markers=True,
             )
-            # Keep consistent colors (same pattern always)
+            # Keep consistent Fresh Mint Daylight colors
             color_map = {
-                "Student": "#1f77b4",        # blue
-                "Class Average": "#ff7f0e",  # orange
-                "Topper": "#2ca02c",         # green
-                "Bottom": "#d62728",         # red
+                "Student": "#059669",        # emerald-600
+                "Class Average": "#94a3b8",  # slate-400
+                "Topper": "#0d9488",         # teal-600
+                "Bottom": "#f59e0b",         # amber-500
             }
             for tr in fig.data:
                 if tr.name in color_map:
                     tr.line.color = color_map[tr.name]
                     tr.marker.color = color_map[tr.name]
 
-
             fig.update_layout(
                 yaxis_title="Percentage",
                 xaxis_title="Exam",
                 legend_title="",
+                plot_bgcolor="rgba(255,255,255,0.85)",
+                paper_bgcolor="rgba(0,0,0,0)",
+                yaxis=dict(gridcolor="#ecfdf5"),
             )
 
             st.plotly_chart(fig, width="stretch")
@@ -1727,10 +1801,11 @@ else:
                 st.markdown(
                     f"""
                     <div style="
-                        padding:10px 12px;
-                        border-radius:8px;
+                        padding:12px 14px;
+                        border-radius:12px;
                         border:1px solid {theme["card_border"]};
                         background-color:{theme["card_bg"]};
+                        box-shadow:0 2px 8px rgba(5,150,105,0.04);
                         margin-bottom:0.5rem;
                         color:{theme["text"]};
                     ">
@@ -1759,68 +1834,49 @@ else:
 
     # ─────────────────────────────────────────
     # ✅ Teacher Feedback (Parent Dashboard)
-    # - Do NOT use /admin/exams here (Parent usually can't access it)
-    # - Resolve exam_id from /teacher/class-marks meta (safe + consistent)
+    # Returned directly by /dashboard/parent/{student_id}
     # ─────────────────────────────────────────
-    exam_name_for_feedback = "Final"  # keep as-is (your original)
-    exam_id_for_feedback = None
-
-    # 1) Resolve exam_id using teacher/class-marks meta (works after our backend fix)
-    try:
-        # NOTE: grade/section must be available in your parent dashboard context
-        # If you already have student's grade/section, use those variables.
-        # Common names in your code are: selected_grade, selected_section.
-        cm_r = requests.get(
-            f"{API_BASE}/teacher/class-marks",
-            params={"grade": selected_grade, "section": selected_section, "exam_name": exam_name_for_feedback},
-            headers=_auth_headers(),   # ✅ IMPORTANT
-            timeout=20,
-        )
-        if cm_r.ok:
-            cm_payload = cm_r.json() or {}
-            meta = (cm_payload or {}).get("meta") or {}
-            mid = meta.get("exam_id")
-            if mid is not None and str(mid).strip() != "":
-                exam_id_for_feedback = int(mid)
-    except Exception:
-        exam_id_for_feedback = None
-
-    teacher_feedback = None
-
-    # 2) Fetch feedback using exam_id + student_id
-    if exam_id_for_feedback is not None:
-        try:
-            tf_r = requests.get(
-                f"{API_BASE}/teacher/feedback",
-                params={"student_id": int(selected_id), "exam_id": int(exam_id_for_feedback)},
-                headers=_auth_headers(),  # ✅ IMPORTANT
-                timeout=20,
-            )
-            if tf_r.ok:
-                teacher_feedback = (tf_r.json() or {}).get("item")
-        except Exception:
-            teacher_feedback = None
+    teacher_feedback = parent_dash.get("teacher_feedback")
 
     teacher_remark = (teacher_feedback or {}).get("remark") or "—"
     teacher_note = (teacher_feedback or {}).get("note") or "—"
 
     teacher_feedback_html = f"""
-        <hr style="opacity:0.25;"/>
-        <h4>🧑‍🏫 Teacher Feedback</h4>
-        <ul style="margin-top:0.35rem;">
-            <li><strong>Remark:</strong> {teacher_remark}</li>
-            <li><strong>Special Note:</strong> {teacher_note}</li>
-        </ul>
+        <div style="
+            padding:12px 14px;
+            border-radius:12px;
+            background:{theme["soft_bg"]};
+            border:1px solid {theme["pill_border"]};
+            margin-top:0.75rem;
+        ">
+            <h4 style="margin:0 0 0.35rem 0;color:{theme["pill_text"]};">🧑‍🏫 Teacher Feedback</h4>
+            <ul style="margin:0;padding-left:1.2rem;">
+                <li><strong>Remark:</strong> {teacher_remark}</li>
+                <li><strong>Special Note:</strong> {teacher_note}</li>
+            </ul>
+        </div>
     """
 
-    # ✅ Always refresh automatically (no button)
-    with st.spinner("Generating summary..."):
-        try:
-            resp = requests.post(f"{API_BASE}/insights/{selected_id}/ai-insights", timeout=60)
-            resp.raise_for_status()
-            st.session_state["summary_text"] = resp.json().get("summary", "No summary returned.")
-        except Exception:
-            st.session_state["summary_text"] = "Could not generate summary at this time."
+    # ✅ Cache AI summary per (student_id, exam_name) to avoid redundant API calls on reruns
+    if "ai_summary_cache" not in st.session_state:
+        st.session_state["ai_summary_cache"] = {}
+    ai_cache_key = f"{selected_id}:{selected_exam}"
+
+    if ai_cache_key not in st.session_state["ai_summary_cache"]:
+        with st.spinner("Generating summary..."):
+            try:
+                resp = requests.post(
+                    f"{API_BASE}/insights/{selected_id}/ai-insights",
+                    params={"exam_name": selected_exam},
+                    headers=_auth_headers(),
+                    timeout=60,
+                )
+                resp.raise_for_status()
+                st.session_state["ai_summary_cache"][ai_cache_key] = resp.json().get("summary", "No summary returned.")
+            except Exception:
+                st.session_state["ai_summary_cache"][ai_cache_key] = "Could not generate summary at this time."
+
+    st.session_state["summary_text"] = st.session_state["ai_summary_cache"][ai_cache_key]
 
     strengths = []
     weaknesses = []
@@ -1938,10 +1994,11 @@ else:
     st.markdown(
         f"""
         <div style="
-            padding:16px;
-            border-radius:10px;
+            padding:20px;
+            border-radius:16px;
             border:1px solid {border};
             background-color:{bg};
+            box-shadow:0 4px 16px rgba(5,150,105,0.05);
             color:{text_color};
         ">
 

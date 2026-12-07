@@ -10,6 +10,7 @@ from models.student_db import StudentDB
 from models.user_db import UserDB
 from models.parent_student_db import ParentStudentDB
 from models.teacher_assignment_db import TeacherAssignmentDB
+from models.teacher_feedback import TeacherFeedback  # noqa: F401
 
 
 def init_db() -> None:

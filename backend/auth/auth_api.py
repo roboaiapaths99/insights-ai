@@ -21,7 +21,8 @@ class LoginRequest(BaseModel):
 def login(payload: LoginRequest):
     db = SessionLocal()
     try:
-        user = db.query(UserDB).filter(UserDB.email == payload.email).first()
+        email = (payload.email or "").strip().lower()
+        user = db.query(UserDB).filter(UserDB.email == email).first()
         if not user or not verify_password(payload.password, user.password_hash):
             raise HTTPException(status_code=401, detail="Invalid credentials")
 

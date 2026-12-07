@@ -10,7 +10,9 @@ DB_URL = (settings.SUPABASE_DB_URL or settings.DATABASE_URL).strip()
 # Some Supabase connection examples still use the legacy postgres:// scheme.
 # SQLAlchemy/psycopg2 expects postgresql://.
 if DB_URL.startswith("postgres://"):
-    DB_URL = "postgresql://" + DB_URL[len("postgres://"):]
+    DB_URL = "postgresql+psycopg2://" + DB_URL[len("postgres://"):]
+elif DB_URL.startswith("postgresql://"):
+    DB_URL = "postgresql+psycopg2://" + DB_URL[len("postgresql://"):]
 
 if DB_URL.startswith(("http://", "https://")):
     raise ValueError(
@@ -21,6 +23,8 @@ if DB_URL.startswith(("http://", "https://")):
 connect_args = {}
 if DB_URL.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
+elif "supabase." in DB_URL and "sslmode=" not in DB_URL:
+    connect_args = {"sslmode": "require"}
 
 engine = create_engine(
     DB_URL,

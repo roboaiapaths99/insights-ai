@@ -453,30 +453,36 @@ def admin_create_parent_student_link(payload: dict, user=Depends(require_role(["
     if not parent_user_id or not student_id:
         raise HTTPException(status_code=400, detail="parent_user_id and student_id are required")
 
+    try:
+        p_uid = int(parent_user_id)
+        sid = int(student_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="parent_user_id and student_id must be integers")
+
     db = _db()
     try:
-        parent = db.query(UserDB).filter(UserDB.id == int(parent_user_id)).first()
+        parent = db.query(UserDB).filter(UserDB.id == p_uid).first()
         if not parent:
             raise HTTPException(status_code=404, detail="Parent user not found")
         if parent.role != "Parent":
             raise HTTPException(status_code=400, detail="User is not a Parent")
 
-        student = db.query(StudentDB).filter(StudentDB.id == int(student_id)).first()
+        student = db.query(StudentDB).filter(StudentDB.id == sid).first()
         if not student:
             raise HTTPException(status_code=404, detail="Student not found")
 
         exists = (
             db.query(ParentStudentDB)
             .filter(
-                ParentStudentDB.parent_user_id == int(parent_user_id),
-                ParentStudentDB.student_id == int(student_id),
+                ParentStudentDB.parent_user_id == p_uid,
+                ParentStudentDB.student_id == sid,
             )
             .first()
         )
         if exists:
             return {"status": "ok", "link": {"id": exists.id, "parent_user_id": exists.parent_user_id, "student_id": exists.student_id}}
 
-        link = ParentStudentDB(parent_user_id=int(parent_user_id), student_id=int(student_id))
+        link = ParentStudentDB(parent_user_id=p_uid, student_id=sid)
         db.add(link)
         db.commit()
         db.refresh(link)
@@ -521,9 +527,14 @@ def admin_create_teacher_assignment(payload: dict, user=Depends(require_role(["A
     if not teacher_user_id or not grade or not section:
         raise HTTPException(status_code=400, detail="teacher_user_id, grade and section are required")
 
+    try:
+        t_uid = int(teacher_user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="teacher_user_id must be an integer")
+
     db = _db()
     try:
-        teacher = db.query(UserDB).filter(UserDB.id == int(teacher_user_id)).first()
+        teacher = db.query(UserDB).filter(UserDB.id == t_uid).first()
         if not teacher:
             raise HTTPException(status_code=404, detail="Teacher user not found")
         if teacher.role != "Teacher":
@@ -532,7 +543,7 @@ def admin_create_teacher_assignment(payload: dict, user=Depends(require_role(["A
         exists = (
             db.query(TeacherAssignmentDB)
             .filter(
-                TeacherAssignmentDB.teacher_user_id == int(teacher_user_id),
+                TeacherAssignmentDB.teacher_user_id == t_uid,
                 TeacherAssignmentDB.grade == grade,
                 TeacherAssignmentDB.section == section,
             )
@@ -541,7 +552,7 @@ def admin_create_teacher_assignment(payload: dict, user=Depends(require_role(["A
         if exists:
             return {"status": "ok", "assignment": {"id": exists.id, "teacher_user_id": exists.teacher_user_id, "grade": exists.grade, "section": exists.section}}
 
-        a = TeacherAssignmentDB(teacher_user_id=int(teacher_user_id), grade=grade, section=section)
+        a = TeacherAssignmentDB(teacher_user_id=t_uid, grade=grade, section=section)
         db.add(a)
         db.commit()
         db.refresh(a)

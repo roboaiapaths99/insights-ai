@@ -2,13 +2,14 @@ from __future__ import annotations
 from typing import Dict, Any, List, Optional, Tuple
 
 import json
-from openai import OpenAI
+from google import genai
+from google.genai import types
 from core.config import settings
 
 
 client = None
-if settings.OPENAI_API_KEY:
-    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+if settings.GEMINI_API_KEY:
+    client = genai.Client(api_key=settings.GEMINI_API_KEY)
 
 
 def _safe_float(x) -> Optional[float]:
@@ -299,46 +300,43 @@ def generate_academic_summary(dashboard_data: Dict[str, Any]) -> str:
     """
     Main function used by the API.
 
-    - If OPENAI_API_KEY is present and the call succeeds -> returns LLM summary.
+    - If GEMINI_API_KEY is present and the call succeeds -> returns LLM summary.
     - Otherwise -> returns safe fallback summary.
 
     DEBUG: prints reason in backend logs only (never in UI).
     """
-    key_present = bool(getattr(settings, "OPENAI_API_KEY", None))
-    model = getattr(settings, "OPENAI_MODEL", None)
+    key_present = bool(getattr(settings, "GEMINI_API_KEY", None))
+    model = getattr(settings, "GEMINI_MODEL", None)
 
-    print("[LLM] OPENAI_API_KEY present:", key_present)
-    print("[LLM] OPENAI_MODEL:", model)
+    print("[LLM] GEMINI_API_KEY present:", key_present)
+    print("[LLM] GEMINI_MODEL:", model)
 
     # If no key or client, use fallback directly
-    if client is None or not settings.OPENAI_API_KEY:
+    if client is None or not settings.GEMINI_API_KEY:
         print("[LLM] Using fallback because client/key missing.")
         return _fallback_summary(dashboard_data)
 
     prompt = _build_academic_prompt(dashboard_data)
 
     try:
-        response = client.chat.completions.create(
-            model=settings.OPENAI_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are an academic counselor writing progress notes for parents. "
-                        "Be clear, kind, and supportive. Avoid technical jargon."
-                    ),
-                },
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.35,
-            max_tokens=520,
+        response = client.models.generate_content(
+            model=settings.GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=(
+                    "You are an academic counselor writing progress notes for parents. "
+                    "Be clear, kind, and supportive. Avoid technical jargon."
+                ),
+                temperature=0.35,
+                max_output_tokens=520,
+            ),
         )
-        content = response.choices[0].message.content
+        content = getattr(response, "text", None)
         if not content:
             print("[LLM] Empty content returned, using fallback.")
             return _fallback_summary(dashboard_data)
         return content.strip()
 
     except Exception as e:
-        print("[LLM] OpenAI exception:", repr(e))
+        print("[LLM] Gemini exception:", repr(e))
         return _fallback_summary(dashboard_data)

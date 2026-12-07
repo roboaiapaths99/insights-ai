@@ -10,3 +10,4 @@ class Assessment(BaseModel):
     exam_date: date
     score: float
     max_score: float
+    percentage: float = 0.0

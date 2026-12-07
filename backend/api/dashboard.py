@@ -7,42 +7,9 @@ from services.analytics_service import (
     get_student,
 )
 
-from auth.dependencies import require_role, get_db
-from models.parent_student_db import ParentStudentDB
-from models.teacher_assignment_db import TeacherAssignmentDB
+from auth.dependencies import require_role, get_db, enforce_student_access
 
 router = APIRouter()
-
-
-def _enforce_student_access(user, student, db: Session):
-    role = (getattr(user, "role", "") or "").lower()
-    if role == "admin":
-        return
-
-    if role == "parent":
-        ok = (
-            db.query(ParentStudentDB)
-            .filter(
-                ParentStudentDB.parent_user_id == user.id,
-                ParentStudentDB.student_id == student.id,
-            )
-            .first()
-        )
-        if not ok:
-            raise HTTPException(status_code=403, detail="Forbidden")
-
-    if role == "teacher":
-        ok = (
-            db.query(TeacherAssignmentDB)
-            .filter(
-                TeacherAssignmentDB.teacher_user_id == user.id,
-                TeacherAssignmentDB.grade == str(student.grade),
-                TeacherAssignmentDB.section == str(student.section),
-            )
-            .first()
-        )
-        if not ok:
-            raise HTTPException(status_code=403, detail="Forbidden")
 
 
 # ──────────────────────────────────────────
@@ -59,7 +26,7 @@ def get_dashboard_data(
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
 
-    _enforce_student_access(user, student, db)
+    enforce_student_access(user, student, db)
 
     return compute_dashboard(student_id)
 
@@ -83,7 +50,7 @@ def get_parent_dashboard(
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
 
-    _enforce_student_access(user, student, db)
+    enforce_student_access(user, student, db)
 
     base = compute_dashboard(student_id)
     class_insights = compute_parent_class_insights(

@@ -12,6 +12,7 @@ from models.assessment import Assessment
 from models.exam import Exam
 from models.marks import Mark
 from models.subject import Subject
+from models.teacher_feedback import TeacherFeedback
 
 
 # ──────────────────────────────────────────
@@ -23,6 +24,7 @@ class Student:
     name: str
     grade: str
     section: str
+    admission_no: str = ""
 
     def dict(self) -> Dict[str, Any]:
         return {
@@ -38,7 +40,13 @@ def _db() -> Session:
 
 
 def _to_student(s: StudentDB) -> Student:
-    return Student(id=s.id, name=s.name, grade=s.grade, section=s.section)
+    return Student(
+        id=s.id,
+        name=s.name,
+        grade=s.grade,
+        section=s.section,
+        admission_no=s.admission_no or "",
+    )
 
 
 def _subject_names(db: Session) -> List[str]:
@@ -92,7 +100,7 @@ def list_class_students(grade: str, section: str) -> list[Student]:
     try:
         rows = (
             db.query(StudentDB)
-            .filter(StudentDB.grade == str(grade), StudentDB.section == str(section).upper())
+            .filter(StudentDB.grade == str(grade).strip(), StudentDB.section == str(section).strip())
             .order_by(StudentDB.id.asc())
             .all()
         )
@@ -297,7 +305,7 @@ def class_top_avg_bottom_for_exam(grade: str, section: str, exam_name: str) -> D
             rows.append(
                 {
                     "student_id": s.id,
-                    "admission_no": get_admission_no(s.id),
+                    "admission_no": s.admission_no or f"DEMO-{s.id:03d}",
                     "name": s.name,
                     "percentage": pct,
                     "subject_marks": subj,
@@ -632,21 +640,50 @@ def compute_parent_class_insights(student_id: int, exam_name: str = "Final") -> 
 
     class_summary = class_top_avg_bottom_for_exam(student.grade, student.section, exam_name)
 
-    # NEW: add student's own overall % for the currently selected exam (same exam_date used by class_summary)
+    # NEW: add student's own overall % and teacher feedback for the selected exam
+    exam_id: int | None = None
+    teacher_feedback: Dict[str, Any] | None = None
     try:
         if class_summary and class_summary.get("exam_date"):
             exam_date = date.fromisoformat(class_summary["exam_date"])
             db = _db()
             try:
                 student_pct = _overall_percentage_for_exam(db, student_id, exam_name, exam_date)
+                class_summary["student_percentage"] = student_pct
+
+                exam_row = (
+                    db.query(Exam)
+                    .filter(Exam.exam_name == exam_name, Exam.exam_date == exam_date)
+                    .order_by(Exam.id.desc())
+                    .first()
+                )
+                if exam_row:
+                    exam_id = int(exam_row.id)
+                    fb_row = (
+                        db.query(TeacherFeedback)
+                        .filter(
+                            TeacherFeedback.student_id == student_id,
+                            TeacherFeedback.exam_id == exam_id,
+                        )
+                        .order_by(TeacherFeedback.teacher_user_id.desc())
+                        .first()
+                    )
+                    if fb_row:
+                        teacher_feedback = {
+                            "exam_id": exam_id,
+                            "exam_name": exam_name,
+                            "remark": fb_row.remark,
+                            "note": fb_row.note,
+                        }
             finally:
                 db.close()
-            class_summary["student_percentage"] = student_pct
     except Exception:
         # keep non-breaking; UI can ignore if not present
         pass
 
     return {
+        "exam_id": exam_id,
+        "teacher_feedback": teacher_feedback,
         "class_summary": class_summary,
         "student_vs_class_subject_avg": student_vs_class_subject_average(student_id, exam_name),
         "highlights": subject_top_bottom_highlights(student_id, exam_name, top_n=5),

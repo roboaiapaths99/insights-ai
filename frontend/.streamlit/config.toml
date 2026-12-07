@@ -3,12 +3,12 @@
 # ============================================
 
 [theme]
-# Default theme (light)
+# Fresh Mint Daylight theme
 base="light"
-primaryColor="#2E86DE"
-backgroundColor="#FFFFFF"
-secondaryBackgroundColor="#F5F7FA"
-textColor="#1E1E1E"
+primaryColor="#059669"
+backgroundColor="#F4FBF8"
+secondaryBackgroundColor="#FFFFFF"
+textColor="#0F172A"
 font="sans serif"
 
 # Optional dark theme (manual toggle below)

@@ -9,7 +9,7 @@ from db.session import SessionLocal
 from models.teacher_feedback import TeacherFeedback
 from models.student_db import StudentDB
 from models.teacher_assignment_db import TeacherAssignmentDB
-from auth.dependencies import require_role
+from auth.dependencies import require_role, enforce_student_access
 
 router = APIRouter()
 
@@ -26,6 +26,10 @@ def _ensure_teacher_feedback_schema(db: Session) -> None:
     """
     global _MIGRATED
     if _MIGRATED:
+        return
+
+    if db.bind is not None and db.bind.dialect.name != "sqlite":
+        _MIGRATED = True
         return
 
     try:
@@ -98,7 +102,7 @@ def upsert_teacher_feedback(
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
 
-    _enforce_teacher_assignment(user, student, db)
+    enforce_student_access(user, student, db)
 
     role = (getattr(user, "role", "") or "").lower()
     teacher_id = user.id if role == "teacher" else None
@@ -167,7 +171,7 @@ def read_teacher_feedback(
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
 
-    _enforce_teacher_assignment(user, student, db)
+    enforce_student_access(user, student, db)
 
     role = (getattr(user, "role", "") or "").lower()
     teacher_id = user.id if role == "teacher" else None

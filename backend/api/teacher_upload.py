@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text, or_
 
 from db.session import SessionLocal
+from models.exam import Exam
+from models.marks import Mark
 from models.subject import Subject
 from models.student_db import StudentDB
 from models.teacher_assignment_db import TeacherAssignmentDB
 from models.teacher_feedback import TeacherFeedback
-from services.marks_store import load_uploaded_marks, save_uploaded_marks
+from services.marks_store import save_uploaded_marks
 from auth.dependencies import require_role
 
 router = APIRouter()
@@ -35,6 +37,9 @@ def _ensure_teacher_feedback_schema(db: Session) -> None:
     """
     global _TF_SCHEMA_READY
     if _TF_SCHEMA_READY:
+        return
+    if db.bind is not None and db.bind.dialect.name != "sqlite":
+        _TF_SCHEMA_READY = True
         return
     try:
         cols = db.execute(text("PRAGMA table_info(teacher_feedback)")).fetchall()
@@ -160,39 +165,56 @@ def download_template(
     )
 
 
+def _allowed_admission_nos_for_user(user, db: Session) -> set[str] | None:
+    """Return allowed admission_nos for a Teacher, or None for Admin (unrestricted)."""
+    role = (getattr(user, "role", "") or "").lower()
+    if role == "admin":
+        return None
+    assigns = (
+        db.query(TeacherAssignmentDB)
+        .filter(TeacherAssignmentDB.teacher_user_id == user.id)
+        .all()
+    )
+    allowed_classes = {(str(a.grade), str(a.section)) for a in assigns}
+    if not allowed_classes:
+        return set()
+    students = db.query(StudentDB.admission_no, StudentDB.grade, StudentDB.section).all()
+    return {
+        adm for adm, g, sec in students
+        if adm and (str(g), str(sec)) in allowed_classes
+    }
+
+
 @router.get("/recent-uploads", summary="Get recently uploaded exams")
 def recent_uploads(
     limit: int = 10,
     user=Depends(require_role(["Teacher", "Admin"])),
 ) -> Dict[str, Any]:
-    rows = load_uploaded_marks()
-    seen = set()
-    exams = []
-
-    def _safe_date(s: str) -> date:
-        try:
-            return _parse_exam_date(s)
-        except Exception:
-            return date(1900, 1, 1)
-
-    rows_sorted = sorted(rows, key=lambda r: _safe_date(r.get("exam_date", "")), reverse=True)
-
-    for r in rows_sorted:
-        key = (r.get("exam_name"), r.get("exam_date"), r.get("max_score"))
-        if key in seen:
-            continue
-        seen.add(key)
-        exams.append(
+    db = _db()
+    try:
+        allowed_adm = _allowed_admission_nos_for_user(user, db)
+        q = db.query(Exam)
+        if allowed_adm is not None:
+            if not allowed_adm:
+                return {"count": 0, "items": []}
+            q = (
+                q.join(Mark, Mark.exam_id == Exam.id)
+                .join(StudentDB, Mark.student_id == StudentDB.id)
+                .filter(StudentDB.admission_no.in_(allowed_adm))
+                .distinct()
+            )
+        rows = q.order_by(Exam.exam_date.desc(), Exam.id.desc()).limit(limit).all()
+        exams = [
             {
-                "exam_name": r.get("exam_name"),
-                "exam_date": r.get("exam_date"),
-                "max_score": r.get("max_score"),
+                "exam_name": e.exam_name,
+                "exam_date": e.exam_date.isoformat() if e.exam_date else None,
+                "max_score": e.max_score,
             }
-        )
-        if len(exams) >= limit:
-            break
-
-    return {"count": len(exams), "items": exams}
+            for e in rows
+        ]
+        return {"count": len(exams), "items": exams}
+    finally:
+        db.close()
 
 
 @router.post("/upload-marks", summary="Teacher uploads marks CSV for an exam")
@@ -328,22 +350,11 @@ async def upload_marks_csv(
             only_grade, only_section = list(class_set)[0]
             _enforce_teacher_assigned_to_class(user, only_grade, only_section, db)
 
-        existing = load_uploaded_marks()
-
-        def k(r):
-            return (r["admission_no"], r["exam_name"], r["exam_date"])
-
-        existing_map = {k(r): r for r in existing}
-        for r in rows_to_store:
-            existing_map[k(r)] = r
-
-        merged = list(existing_map.values())
-        save_uploaded_marks(merged)
+        save_uploaded_marks(rows_to_store)
 
         return {
             "status": "ok",
             "uploaded_rows": len(rows_to_store),
-            "stored_total_rows": len(merged),
             "note": "Uploaded marks saved. Parent dashboard will reflect updates on refresh.",
         }
 
@@ -355,8 +366,37 @@ async def upload_marks_csv(
 def marks_preview(
     user=Depends(require_role(["Teacher", "Admin"])),
 ) -> Dict[str, Any]:
-    rows = load_uploaded_marks()
-    return {"count": len(rows), "items": rows}
+    db = _db()
+    try:
+        allowed_adm = _allowed_admission_nos_for_user(user, db)
+        q = (
+            db.query(Mark, Exam, Subject, StudentDB)
+            .join(Exam, Mark.exam_id == Exam.id)
+            .join(Subject, Mark.subject_id == Subject.id)
+            .join(StudentDB, Mark.student_id == StudentDB.id)
+        )
+        if allowed_adm is not None:
+            if not allowed_adm:
+                return {"count": 0, "items": []}
+            q = q.filter(StudentDB.admission_no.in_(allowed_adm))
+
+        out_map: Dict[tuple, Dict[str, Any]] = {}
+        for m, e, sub, stu in q.all():
+            key = (stu.admission_no, e.exam_name, e.exam_date.isoformat(), e.max_score)
+            if key not in out_map:
+                out_map[key] = {
+                    "admission_no": stu.admission_no,
+                    "exam_name": e.exam_name,
+                    "exam_date": e.exam_date.isoformat(),
+                    "max_score": e.max_score,
+                    "scores": {},
+                }
+            out_map[key]["scores"][sub.name] = m.marks_obtained
+
+        items = list(out_map.values())
+        return {"count": len(items), "items": items}
+    finally:
+        db.close()
 
 
 @router.get("/class-marks", summary="Get class marks table for teacher (grade/section + exam)")
@@ -384,11 +424,29 @@ def class_marks(
             .order_by(StudentDB.admission_no.asc(), StudentDB.id.asc())
             .all()
         )
+        student_ids = [int(s.id) for s in students]
+        target_exam_name = (exam_name or "").strip()
 
-        all_rows = load_uploaded_marks()
-        exam_rows = [r for r in all_rows if (r.get("exam_name") or "").strip() == (exam_name or "").strip()]
+        latest_exam = None
+        if exam_id_final is not None:
+            latest_exam = db.query(Exam).filter(Exam.id == exam_id_final).first()
+        if latest_exam is None and student_ids:
+            latest_exam = (
+                db.query(Exam)
+                .join(Mark, Mark.exam_id == Exam.id)
+                .filter(Exam.exam_name == target_exam_name, Mark.student_id.in_(student_ids))
+                .order_by(Exam.exam_date.desc(), Exam.id.desc())
+                .first()
+            )
+        if latest_exam is None:
+            latest_exam = (
+                db.query(Exam)
+                .filter(Exam.exam_name == target_exam_name)
+                .order_by(Exam.exam_date.desc(), Exam.id.desc())
+                .first()
+            )
 
-        if not exam_rows:
+        if latest_exam is None:
             return {
                 "count": 0,
                 "items": [],
@@ -403,34 +461,31 @@ def class_marks(
                 },
             }
 
-        def _safe_date(s: str) -> date:
-            try:
-                return _parse_exam_date(s)
-            except Exception:
-                return date(1900, 1, 1)
+        exam_id_final = int(latest_exam.id)
+        latest_exam_date = latest_exam.exam_date.isoformat() if latest_exam.exam_date else None
+        latest_max_score = int(latest_exam.max_score or 100)
 
-        latest_row = max(exam_rows, key=lambda r: _safe_date(r.get("exam_date", "")))
-        latest_exam_date = latest_row.get("exam_date")
-        latest_max_score = int(float(latest_row.get("max_score") or 100))
-
-        # ✅ NEW: resolve exam_id from exams table if UI didn't send it
-        if exam_id_final is None and latest_exam_date:
-            exam_id_final = _resolve_exam_id(db, exam_name, str(latest_exam_date))
-
-        rows_latest = [r for r in exam_rows if r.get("exam_date") == latest_exam_date]
-        by_adm = {r.get("admission_no"): r for r in rows_latest}
+        by_student_id: Dict[int, Dict[str, float]] = {}
+        if student_ids:
+            mark_rows = (
+                db.query(Mark, Subject)
+                .join(Subject, Mark.subject_id == Subject.id)
+                .filter(Mark.exam_id == exam_id_final, Mark.student_id.in_(student_ids))
+                .all()
+            )
+            for m, sub in mark_rows:
+                by_student_id.setdefault(int(m.student_id), {})[sub.name] = float(m.marks_obtained)
 
         feedback_map: Dict[int, Dict[str, Any]] = {}
-        if exam_id_final is not None:
+        if student_ids:
             role = (getattr(user, "role", "") or "").lower()
             teacher_id = user.id if role == "teacher" else None
 
             q = (
                 db.query(TeacherFeedback)
                 .filter(TeacherFeedback.exam_id == exam_id_final)
-                .filter(TeacherFeedback.student_id.in_([st.id for st in students]))
+                .filter(TeacherFeedback.student_id.in_(student_ids))
             )
-            # teacher sees their feedback; fallback to legacy rows (NULL teacher_user_id)
             if teacher_id is not None and hasattr(TeacherFeedback, "teacher_user_id"):
                 q = q.filter(
                     or_(
@@ -439,17 +494,14 @@ def class_marks(
                     )
                 ).order_by(TeacherFeedback.teacher_user_id.desc())
 
-            fb_rows = q.all()
-            for fb in fb_rows:
+            for fb in q.all():
                 sid = int(fb.student_id)
-                if sid in feedback_map:
-                    continue
-                feedback_map[sid] = {"remark": fb.remark, "note": fb.note}
+                if sid not in feedback_map:
+                    feedback_map[sid] = {"remark": fb.remark, "note": fb.note}
 
         items: List[Dict[str, Any]] = []
         for s in students:
-            r = by_adm.get(s.admission_no)
-            scores_map = (r or {}).get("scores", {}) or {}
+            scores_map = by_student_id.get(int(s.id), {})
             fb = feedback_map.get(int(s.id), {}) if feedback_map else {}
 
             row_out: Dict[str, Any] = {
