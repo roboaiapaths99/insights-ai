@@ -5,7 +5,9 @@ from sqlalchemy.orm import sessionmaker
 
 from core.config import settings
 
-DB_URL = (settings.SUPABASE_DB_URL or settings.DATABASE_URL).strip()
+DB_URL = (settings.SUPABASE_DB_URL or settings.DATABASE_URL or "sqlite:///./academics_insights.db").strip()
+if not DB_URL:
+    DB_URL = "sqlite:///./academics_insights.db"
 
 # Some Supabase connection examples still use the legacy postgres:// scheme.
 # SQLAlchemy/psycopg2 expects postgresql://.

@@ -11,4 +11,9 @@ secondaryBackgroundColor="#FFFFFF"
 textColor="#0F172A"
 font="sans serif"
 
+[server]
+headless = true
+enableCORS = false
+enableXsrfProtection = false
+
 # Optional dark theme (manual toggle below)

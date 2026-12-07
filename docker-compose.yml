@@ -6,12 +6,20 @@ services:
     ports:
       - "127.0.0.1:8002:8000"
     environment:
-      SUPABASE_DB_URL: ${SUPABASE_DB_URL}
-      DATABASE_URL: ${DATABASE_URL:-}
+      SUPABASE_DB_URL: ${SUPABASE_DB_URL:-}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///./academics_insights.db}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-this-secret}
       CORS_ORIGINS: '["http://insights.agpkacademy.in", "https://insights.agpkacademy.in"]'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - insights_net
 
   frontend:
     build: ./frontend
@@ -22,4 +30,11 @@ services:
     environment:
       API_URL: http://backend:8000
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    networks:
+      - insights_net
+
+networks:
+  insights_net:
+    driver: bridge

@@ -175,10 +175,60 @@ with st.sidebar:
             st.cache_data.clear()
             st.rerun()
     else:
-        st.markdown("### 🔐 Login")
-        email = st.text_input("Email", key="login_email")
-        password = st.text_input("Password", type="password", key="login_password")
-        if st.button("Login", type="primary"):
+        st.caption("Please sign in using the main login panel.")
+
+# Require login (UI 4: Top-Banner Executive)
+if not st.session_state["access_token"]:
+    banner_logo = (
+        f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Technula" '
+        'style="height:40px;width:auto;object-fit:contain;" />'
+        if _LOGO_B64 else '<strong style="font-size:1.1rem;color:#0f172a;">TECHNULA</strong>'
+    )
+    st.markdown(
+        f"""
+        <style>
+        div[data-testid="stForm"] {{
+            background-color: #ffffff;
+            border: 1px solid #d1fae5;
+            border-radius: 18px;
+            padding: 1.5rem 1.75rem;
+            box-shadow: 0 6px 24px rgba(5, 150, 105, 0.06);
+        }}
+        </style>
+        <div style="
+            display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;
+            background:#ffffff;border:1px solid {theme["card_border"]};
+            border-radius:16px;padding:14px 22px;margin-bottom:2rem;
+            box-shadow:0 2px 12px rgba(5,150,105,0.04);
+        ">
+            {banner_logo}
+            <span style="
+                padding:6px 14px;border-radius:999px;
+                background:{theme["pill_bg"]};border:1px solid {theme["pill_border"]};
+                color:{theme["pill_text"]};font-size:0.8rem;font-weight:600;
+            ">Academic Insights</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _, login_col, _ = st.columns([1, 1.35, 1])
+    with login_col:
+        with st.form("executive_login_form"):
+            st.markdown(
+                f"""
+                <h2 style="margin:0 0 0.25rem 0;color:{theme["text"]};font-size:1.35rem;">Sign In</h2>
+                <p style="margin:0 0 1rem 0;color:{theme["muted_text"]};font-size:0.88rem;">
+                    Use your Admin, Teacher, or Parent email
+                </p>
+                """,
+                unsafe_allow_html=True,
+            )
+            email = st.text_input("Email Address", placeholder="parent@example.com", key="login_email")
+            password = st.text_input("Password", type="password", placeholder="••••••••", key="login_password")
+            submitted = st.form_submit_button("Login", type="primary", width="stretch")
+
+        if submitted:
             try:
                 r = _RAW_POST(
                     f"{API_BASE}/auth/login",
@@ -189,7 +239,6 @@ with st.sidebar:
                 data = r.json() or {}
                 st.session_state["access_token"] = data.get("access_token") or data.get("token")
 
-                # ✅ Always prefer /auth/me for role + mappings
                 me = _load_me()
                 st.session_state["auth_user"] = me or data.get("user") or {
                     "email": data.get("email") or email,
@@ -201,32 +250,8 @@ with st.sidebar:
                 else:
                     st.rerun()
             except Exception as e:
-                st.error("Login failed.")
+                st.error("Login failed. Please check your email and password.")
                 st.text(str(e))
-
-# Require login
-if not st.session_state["access_token"]:
-    logo_html = (
-        f'<img src="data:image/png;base64,{_LOGO_B64}" alt="Technula Logo" '
-        'style="max-width:260px;height:auto;margin-bottom:1rem;" />'
-        if _LOGO_B64 else ""
-    )
-    st.markdown(
-        f"""
-        <div style="
-            max-width:520px;margin:2rem auto;padding:2rem;text-align:center;
-            background:#ffffff;border:1px solid {theme["card_border"]};
-            border-radius:20px;box-shadow:0 4px 20px rgba(5,150,105,0.06);
-        ">
-            {logo_html}
-            <h2 style="margin:0 0 0.5rem 0;color:{theme["text"]};">📘 Academic Insights</h2>
-            <p style="margin:0;color:{theme["muted_text"]};font-size:0.95rem;">
-                Please sign in using the sidebar to access your dashboard.
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
     st.stop()
 
 # ✅ Ensure /auth/me is loaded (role + mappings) before routing
